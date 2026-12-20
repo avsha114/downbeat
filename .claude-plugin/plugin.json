@@ -1,0 +1,42 @@
+{
+  "name": "downbeat",
+  "version": "1.0.0",
+  "description": "Detailed version-2 plans, isolated Workflow workers, and core-plus-specialist review with bounded repairs and durable recovery.",
+  "author": {
+    "name": "avsha114",
+    "url": "https://github.com/avsha114"
+  },
+  "homepage": "https://github.com/avsha114/downbeat",
+  "repository": "https://github.com/avsha114/downbeat",
+  "license": "MIT",
+  "keywords": [
+    "downbeat",
+    "orchestration",
+    "pipeline",
+    "review",
+    "planning",
+    "subagents"
+  ],
+  "userConfig": {
+    "deck": {
+      "type": "string",
+      "title": "Downbeat deck",
+      "description": "Whether this install draws the Downbeat Deck pane, the run row above the prompt, the next command in the prompt hint, the attention toasts and the transcript folds. Off closes the pane, silences the band row, the hint, the toasts and the folds, and keeps the checkpoint, the run status line, /downbeat-deck text and prompt completion working. Set it with /config or in user settings under pluginConfigs.<plugin id>.options.deck, where the id is downbeat-dev@skills-dir for a skills-folder install, downbeat@inline for --plugin-dir and downbeat@<marketplace> for a marketplace install.",
+      "options": [
+        "on",
+        "off"
+      ],
+      "default": "on"
+    },
+    "folds": {
+      "type": "string",
+      "title": "Downbeat transcript folds",
+      "description": "Whether the install that draws the deck folds Downbeat's bookkeeping rows in the terminal transcript to one dim line each: downbeat.ts validate, prepare, run, checkpoint and status call headers where the classic renderer draws each call on its own, Downbeat Workflow launches and their completion notifications, and resume-state.md writes. Only the drawing changes; the model reads every row in full. downbeat.ts results, merge and amend calls, running, errored or interrupted rows, decisions.md and questions.md edits, questions and prose never fold, and ctrl+o does not unfold a folded row. Off draws every row the engine's way from its next drawing on. Set it with /config or in user settings under pluginConfigs.<plugin id>.options.folds, where the id is downbeat-dev@skills-dir for a skills-folder install, downbeat@inline for --plugin-dir and downbeat@<marketplace> for a marketplace install.",
+      "options": [
+        "on",
+        "off"
+      ],
+      "default": "on"
+    }
+  }
+}

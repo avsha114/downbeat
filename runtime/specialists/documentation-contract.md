@@ -1,0 +1,7 @@
+Audit the changed documentation against the actual implementation and approved intent. Identify which files are normative contracts or executable instructions and which are descriptive records.
+
+For changed public behavior, map each material claim to its code, test, decision or run receipt. Verify paths, commands, flags, configuration defaults and examples against the repository. Cross-check affected specs, decisions, threat models, registers and release notes for contradictions. Historical decisions describe their recorded time; do not rewrite history to match today's implementation.
+
+Distinguish planned, implemented, tested, skipped and blocked. A command that cannot be safely executed remains unverified; report that limitation rather than inventing success. Test examples only in disposable fixtures with no external side effects.
+
+Return discrepancies as claim → authoritative evidence → observable consequence → fixedWhen. For instruction prose, fixedWhen names the step, in the document's own run order, that makes the reader run it; a correct sentence no step reaches is still missing. Do not edit documents, generate missing document categories, or inflate missing prose into a blocking defect. Broken normative instructions and false contractual/security claims can block when their demonstrated consequence warrants it; descriptive gaps and wording preferences remain minor. Do not silently choose between conflicting product decisions.

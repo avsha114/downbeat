@@ -1,0 +1,39 @@
+{
+  "$schema": "./orchestrate-plan.config.schema.json",
+  "baseBranch": "main",
+  "mcp": {
+    "catalog": "mcp-catalog.json",
+    "grantable": [
+      "chrome-devtools",
+      "claude_design",
+      "playwright"
+    ]
+  },
+  "docs": {
+    "researchDirPattern": "docs/dev/research",
+    "learningsDirPattern": "docs/dev/learnings"
+  },
+  "qa": {
+    "reportDir": "qa/reports",
+    "screenshotDir": "qa/screenshots",
+    "regressionDir": "tests/regression",
+    "flowsConfig": "qa/flows.yml"
+  },
+  "gapHunt": false,
+  "parentCompaction": {
+    "enabled": true,
+    "minParentTokens": 350000
+  },
+  "guards": {
+    "vitest": {
+      "enabled": true,
+      "maxWorkers": 4
+    },
+    "quota": {
+      "enabled": true,
+      "warnAt": 85,
+      "stopAt": 95,
+      "nativeWait": true
+    }
+  }
+}

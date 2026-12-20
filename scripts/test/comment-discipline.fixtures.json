@@ -1,0 +1,24 @@
+{
+  "knownProvenanceSites": [],
+  "commentSamples": {
+    "matches": [
+      "  // Stage 9 round 1 (E2): the case table above joins every",
+      "  // Round 3: mkdirSync succeeds silently when the path exists",
+      "  // Stage 9 round 2 (E5) \u2014 the four cases above all reduce to one"
+    ],
+    "nonMatches": [
+      "  // the case table above joins every contextLoaded with a space",
+      "  // stageId is the caller-supplied slug, never derived"
+    ]
+  },
+  "titleSamples": {
+    "matches": [
+      "  describe('M4 -- the three shapes observed this run', () => {",
+      "  it('E2 fix: the mirror agrees', () => {"
+    ],
+    "nonMatches": [
+      "  describe('the three shapes observed this run', () => {",
+      "  it('Explore dispatches stay read-only', () => {"
+    ]
+  }
+}

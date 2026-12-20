@@ -1,0 +1,22 @@
+{
+  "name": "downbeat-scripts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run --poolOptions.forks.maxForks=4"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.292",
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "ajv": "^8.0.0",
+    "tsx": "^4.19.0",
+    "yaml": "^2.9.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.0",
+    "@types/semver": "^7.8.0",
+    "semver": "^7.8.5",
+    "typescript": "^5.6.0",
+    "vitest": "^3.0.0"
+  }
+}

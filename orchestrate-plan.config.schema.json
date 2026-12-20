@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/avsha114/downbeat/main/orchestrate-plan.config.schema.json",
+  "title": "downbeat orchestrate plan config",
+  "description": "Schema for the shipped plugin-default orchestrate-plan.config.json, the only document validated against it (scripts/lib/config-schema.test.ts). The user (${CLAUDE_CONFIG_DIR:-~/.claude}/orchestrate-plan.config.json) and project (<repo>/.claude/orchestrate-plan.config.json) layers are partial overrides deep-merged over it, later wins. `downbeat.ts config` prints the merged result restricted to the settings declared here; nothing validates layers at runtime.",
+  "type": "object",
+  "additionalProperties": false,
+
+  "properties": {
+    "$schema": { "type": "string" },
+    "baseBranch": { "type": "string", "description": "Base branch for commands that are not given one (/review, /ship)." },
+
+    "mcp": {
+      "type": "object",
+      "description": "The MCP servers a plan may grant its workers. A fixed key set: scripts/runtime-config.ts reads each key by name.",
+      "additionalProperties": false,
+      "properties": {
+        "catalog": {
+          "type": "string",
+          "description": "Catalog JSON file (server name -> MCP server config), resolved against the plugin root and refused outside it."
+        },
+        "grantable": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Server names a plan's `mcp` list may grant; each needs a catalog entry."
+        }
+      }
+    },
+
+    "docs": {
+      "type": "object",
+      "description": "Project documentation directories: research memos (/research) and repository learnings (/learn). An unrecognized key is a typo.",
+      "additionalProperties": false,
+      "properties": {
+        "researchDirPattern": { "type": "string" },
+        "learningsDirPattern": { "type": "string" }
+      }
+    },
+
+    "qa": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reportDir": { "type": "string" },
+        "screenshotDir": { "type": "string" },
+        "regressionDir": { "type": "string" },
+        "flowsConfig": { "type": "string" }
+      }
+    },
+
+    "gapHunt": { "type": "boolean", "description": "When true, /orchestrate runs the gap-hunt critic (runtime/gap-hunt.md) once at the plan's gate: after the integration panel passes, or after the sole stage's panel for a single-stage plan. It reads the panel's findings, the run's other findings and its deferred notes; its findings repair like a reviewer's, and only its own re-review closes them. False adds no worker and no prompt text. The /review command takes --gap-hunt instead." },
+
+    "parentCompaction": {
+      "type": "object",
+      "description": "Compaction of the /orchestrate parent at settled boundaries (runtime/parent-checkpoint.md). `downbeat.ts checkpoint` decides each one; the plugin's checkpoint mod then compacts and resumes the parent, and without the mod the parent continues in the same turn. A manual /compact ignores this block.",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "description": "Master switch; when false every checkpoint records mode `disabled` and the parent continues in the same turn." },
+        "minParentTokens": { "type": "integer", "minimum": 0, "description": "Context floor: below this many parent context tokens, as the checkpoint mod's heartbeat reports them, a checkpoint records `below-floor` and the parent continues without compacting." }
+      }
+    },
+
+    "guards": {
+      "type": "object",
+      "description": "Guards. hooks/vitest-guard.mjs reads these layers itself (plugin, user, then the project at the git top level of the command's directory), and DOWNBEAT_GUARDS=off disables the command-hook guards. guards.quota is read from the configuration layers only, because Workflow worker MCP processes do not inherit the parent's environment.",
+      "additionalProperties": false,
+      "properties": {
+        "vitest": {
+          "type": "object",
+          "description": "The PreToolUse Bash hook that denies a command starting vitest with no worker cap, and the same check on plan checks in `downbeat.ts validate`.",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean", "description": "When false, the hook allows every command and validate skips the check." },
+            "maxWorkers": { "type": "integer", "minimum": 1, "description": "The cap the deny message suggests as --maxWorkers; a vitest config whose literal worker limit is above it counts as uncapped." }
+          }
+        },
+        "quota": {
+          "type": "object",
+          "description": "Account rate-limit guard. Downbeat reads the account's rate-limit windows (five_hour, seven_day, a gateway's spend_limit) from the checkpoint mod's heartbeats in the profile and starts no new worker, review panel or repair round while a window is at or above stopAt and Claude Code would not wait for its reset: the controller holds the batch, a stage's next worker is not started and a worker's bind is refused. Workers already running finish. A five_hour or seven_day window that resets within 24 h is left to Claude Code's own wait, which needs autoContinueAtUsageLimit and an interactive session that is not in the background; a spend_limit or a headless session running the Workflow stops at any reset time. Without a reading (a headless session before its first measurement, mods off, an API-key account) dispatch is not gated. The owner overrides by editing a configuration layer; the user layer may be shared by several profiles, so prefer the project layer <repo>/.claude/orchestrate-plan.config.json for a one-off change.",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean", "description": "When false, nothing is gated and the controller notes the guard is off." },
+            "warnAt": { "type": "number", "minimum": 0, "description": "From this percent of a window, the controller output adds quotaWarning." },
+            "stopAt": { "type": "number", "minimum": 0, "description": "From this percent of a window Claude Code would not wait out (see nativeWait), no new paid work starts. A spend limit can pass 100." },
+            "nativeWait": { "type": "boolean", "description": "When true, a five_hour or seven_day window at stopAt that resets within 24 h only warns, because Claude Code pauses and re-runs a Workflow worker that reaches the limit when autoContinueAtUsageLimit is on and the session is interactive (Claude Code 2.1.289 waits at most twice per run). The guard turns it off by itself when the session running the Workflow is headless; a background session is not detected. Set false where that setting is off or the run is driven from a background session, so such a window stops too." }
+          }
+        }
+      }
+    }
+  }
+}

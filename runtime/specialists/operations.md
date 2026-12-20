@@ -1,0 +1,5 @@
+Follow the change through build, deploy, configuration, runtime and rollback in the target environment. Check that new configuration has a default, validation and defined behavior when missing or invalid; that prerequisites, permissions and secrets are provisioned where it runs; that deploy order is compatible with running instances; that rollback or disable paths exist without stranding data; that timeouts, limits and resource needs are bounded; that new failure modes are observable through logs, metrics or alerts with enough context and no secrets; and that scripts behave on the supported platforms and shells.
+
+Evidence is a failing command in a disposable environment, a configuration path traced to its consumer, or a documented fact about the target environment. Never deploy, restart shared services or change real infrastructure. Report the environment, the failing step and the consequence.
+
+Data-migration owns schema evolution, failure-recovery owns in-process recovery and security owns secret exposure.

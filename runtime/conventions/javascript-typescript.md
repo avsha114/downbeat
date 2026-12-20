@@ -1,0 +1,1 @@
+Use camelCase for variables, parameters, functions and methods; PascalCase for types, classes and components. Follow project conventions for constants. Preserve external API, database and serialized field names at boundaries. Avoid unrelated renames.

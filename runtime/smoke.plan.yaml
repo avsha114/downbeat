@@ -1,0 +1,56 @@
+downbeat: 2
+name: downbeat-live-smoke
+objective: Deliver two independent arithmetic functions with passing Node tests in isolated worktrees.
+constraints:
+  - Use only Node built-ins; do not install dependencies or contact external services.
+  - Keep the code and tests minimal. No comments or generated documentation are needed.
+coreReviewer:
+  model: opus
+  effort: low
+  mcp: []
+integration:
+  brief: |
+    Verify both independent arithmetic exports and their Node tests together. No cross-stage
+    specialist risk is present. Stage 2 carries the run's specialist so one
+    passing run exercises specialist dispatch, not only core review.
+  risks: []
+  reviewers: []
+stages:
+  - id: '1'
+    title: Implement increment
+    dependsOn: []
+    files: [increment.mjs, increment.test.mjs]
+    brief: |
+      Create increment.mjs exporting function increment(value), returning value + 1.
+      Create increment.test.mjs using node:test and node:assert/strict.
+      Verify inputs -1, 0 and 4 return 0, 1 and 5. Accept ordinary finite numbers;
+      do not add validation for other types or new public APIs.
+    acceptance: [Named ESM export returns the expected value for each specified input.]
+    risks: []
+    implementer: { model: opus, effort: low, mcp: [] }
+    reviewers: []
+    checks:
+      - { name: Increment tests, command: node --test increment.test.mjs, timeoutSec: 30 }
+  - id: '2'
+    title: Implement decrement
+    dependsOn: []
+    files: [decrement.mjs, decrement.test.mjs]
+    brief: |
+      Create decrement.mjs exporting function decrement(value), returning value - 1.
+      Create decrement.test.mjs using node:test and node:assert/strict.
+      Verify inputs -1, 0 and 4 return -2, -1 and 3. Accept ordinary finite numbers;
+      do not add validation for other types or new public APIs. The module's only
+      public surface is the single named export; add no default export.
+    acceptance:
+      - Named ESM export returns the expected value for each specified input.
+      - decrement.mjs exposes exactly one named export and no default export.
+    risks: [architecture]
+    implementer: { model: opus, effort: low, mcp: [] }
+    reviewers:
+      - role: architecture
+        reason: Confirms the module boundary is a single named export with no default export.
+        model: opus
+        effort: low
+        mcp: []
+    checks:
+      - { name: Decrement tests, command: node --test decrement.test.mjs, timeoutSec: 30 }

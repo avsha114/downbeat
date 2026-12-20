@@ -1,0 +1,83 @@
+downbeat: 2
+name: deck-live-mini-run
+objective: >-
+  A two-stage documentation-only run that gives the Downbeat Deck live workers to show: each stage writes one short
+  note under notes/, and the integration gate checks both notes together. Five workers in all: two implementers, two
+  correctness reviewers and the integration gate's correctness reviewer.
+constraints:
+  - >-
+    Run only in a scratch git repository made for this run, holding an empty notes/ directory; never in a real
+    project.
+  - >-
+    Every stage writes exactly one Markdown file under notes/ and nothing else: no code, no dependencies, no other
+    file.
+  - >-
+    Opus at low effort everywhere and correctness review only, so the run stays short and cheap; workers use no MCP
+    server.
+coreReviewer:
+  model: opus
+  effort: low
+  modelReason: >-
+    The reviews read one short note against a one-line acceptance; low effort keeps the paid mini-run cheap.
+  mcp: []
+stages:
+  - id: '1'
+    title: Write the first note
+    dependsOn: []
+    files:
+      - notes/a.md
+    brief: |
+      First wait about 90 seconds: run exactly `perl -e 'sleep 90'` in your worktree with Bash, in the foreground (not
+      in the background), and wait for it to finish. Claude Code's Bash tool refuses a bare `sleep 90`, so use that
+      exact command. The wait is on purpose, so the person running this plan can restart you from /workflows while you
+      are bound and unfinished; a restarted attempt waits again. Then create notes/a.md holding exactly these two lines
+      and nothing else:
+
+      # Note A
+      deck mini-run a
+    acceptance:
+      - notes/a.md holds the heading `# Note A` and the line `deck mini-run a`, and nothing else.
+    risks: []
+    implementer:
+      model: opus
+      effort: low
+      modelReason: Writing a two-line Markdown file.
+      mcp: []
+    reviewers: []
+    checks:
+      - name: Note A is written
+        command: grep -qx '# Note A' notes/a.md && grep -qx 'deck mini-run a' notes/a.md
+        timeoutSec: 30
+  - id: '2'
+    title: Write the second note
+    dependsOn: []
+    files:
+      - notes/b.md
+    brief: |
+      Create notes/b.md holding exactly these two lines and nothing else:
+
+      # Note B
+      deck mini-run b
+    acceptance:
+      - notes/b.md holds the heading `# Note B` and the line `deck mini-run b`, and nothing else.
+    risks: []
+    implementer:
+      model: opus
+      effort: low
+      modelReason: Writing a two-line Markdown file.
+      mcp: []
+    reviewers: []
+    checks:
+      - name: Note B is written
+        command: grep -qx '# Note B' notes/b.md && grep -qx 'deck mini-run b' notes/b.md
+        timeoutSec: 30
+integration:
+  brief: |
+    Confirm both notes exist together on the integrated branch with the lines their stages wrote; there is no
+    cross-stage behaviour beyond that.
+  risks: []
+  reviewers: []
+  checks:
+    - name: Both notes are written
+      command: grep -qx 'deck mini-run a' notes/a.md && grep -qx 'deck mini-run b' notes/b.md
+      timeoutSec: 30

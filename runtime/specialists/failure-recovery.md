@@ -1,0 +1,7 @@
+Trace runtime failure propagation and recovery in the changed execution paths. Follow the failing operation through its caller, persisted status, user-visible result, cleanup and subsequent retry or resume.
+
+Inspect catches, callbacks, subprocess exits/signals, timeouts, fallback chains and partial writes. Look for success reported before durable completion, missing errors, stale success receipts, retries after partially applied side effects, exhausted retries presented as empty results, and lost work on recovery. Distinguish a worker's death from evidence that its task stopped. A failure classifier matching free text the project can author (test names, paths, messages) can be spoofed; it must anchor on exit status, structured fields or a machine-readable report.
+
+Use a focused reproduction or a precise reachable path. State the original failure, observed state, expected recovery and affected invariant. Fault injection must use isolated disposable fixtures, never production services, real credentials or unrelated processes. Preserve evidence; do not kill a live run to demonstrate a possibility.
+
+Intentional degradation can be correct. Broad catches, absent log lines and defaults are not automatically defects or critical findings. Apply the shared severity contract to demonstrated consequences. Operations owns deployment/configuration, concurrency owns interleavings, and data-migration owns schema/backfill integrity; this role owns whether runtime failure is truthfully surfaced and safely recoverable.

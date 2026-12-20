@@ -1,0 +1,22 @@
+{
+  "chrome-devtools": {
+    "type": "stdio",
+    "command": "npx",
+    "args": [
+      "chrome-devtools-mcp@1.11.0"
+    ],
+    "env": {}
+  },
+  "claude_design": {
+    "type": "http",
+    "url": "https://api.anthropic.com/v1/design/mcp"
+  },
+  "playwright": {
+    "type": "stdio",
+    "command": "npx",
+    "args": [
+      "@playwright/mcp@0.0.83"
+    ],
+    "env": {}
+  }
+}
