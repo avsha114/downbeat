@@ -488,7 +488,7 @@ describe('runner with real isolated Git worktrees', () => {
     mkdirSync(join(runDir, 'requests'), { recursive: true })
     writeFileSync(join(runDir, 'requests', `${native}.json.worker-stopped`), JSON.stringify({ kind: 'SubagentStop', handle: 'fixture', transcript: resolve('fixtures/worker-transcript.jsonl') }))
     const merged = merge(runDir)
-    expect(readFileSync(join(runDir, 'report.md'), 'utf8')).toContain('Dispatches: 2; estimated list-price cost: $0.6086 for 1 of 2 dispatches (Anthropic list prices retrieved 2026-11-02; not an invoice)\n')
+    expect(readFileSync(join(runDir, 'report.md'), 'utf8')).toContain('Dispatches: 2; estimated list-price cost: $0.6086 for 1 of 2 dispatches (Anthropic list prices retrieved 2026-12-21; not an invoice)\n')
     expect(summarize(merged)).toMatchObject({ estimatedCostUsd: 0.6086, usageCoverage: '1/2' })
   })
   it('records the effort a native worker\'s transcript served and warns when it differs from the request', async () => {

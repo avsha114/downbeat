@@ -13,13 +13,16 @@ const price = (input: number, cacheWrite5m: number, cacheWrite1h: number, cacheR
 // declares, which would silently drop any model a user added.
 export const LIST_PRICES: PriceTable = {
   source: 'https://platform.claude.com/docs/en/about-claude/pricing',
-  retrieved: '2026-11-02',
+  retrieved: '2026-12-21',
   models: {
+    'claude-fable-5-2': price(8, 10, 16, 0.2, 40),
     'claude-fable-5-1': price(10, 12.5, 20, 0.25, 50),
     'claude-fable-5': price(10, 12.5, 20, 1, 50),
+    'claude-opus-5-6': price(4, 5, 8, 0.2, 20),
     'claude-opus-5-5': price(4, 5, 8, 0.2, 20),
     'claude-opus-5': price(5, 6.25, 10, 0.5, 25),
     'claude-opus-4-8': price(5, 6.25, 10, 0.5, 25),
+    'claude-sonnet-5-6': price(2, 2.5, 4, 0.1, 10),
     'claude-sonnet-5-5': price(2, 2.5, 4, 0.1, 10),
     'claude-sonnet-5': price(2, 2.5, 4, 0.2, 10),
     'claude-haiku-4-5': price(1, 1.25, 2, 0.1, 5),

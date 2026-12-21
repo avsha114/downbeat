@@ -419,7 +419,7 @@ describe('reusable native workers', () => {
       { from: 'claude-fable-5', to: 'claude-opus-4-8' }, { from: 'claude-opus-5-5', to: 'claude-opus-5', category: 'cyber' }, { from: 'claude-sonnet-5-5', to: 'claude-sonnet-5', category: 'bio' },
     ] })
     const report = readFileSync(join(task.runDir, 'report.md'), 'utf8')
-    expect(report).toContain('Dispatches: 1; estimated list-price cost: $0.6086 for 1 of 1 dispatches (Anthropic list prices retrieved 2026-11-02; not an invoice)')
+    expect(report).toContain('Dispatches: 1; estimated list-price cost: $0.6086 for 1 of 1 dispatches (Anthropic list prices retrieved 2026-12-21; not an invoice)')
     expect(report).toContain('## Worker usage')
     expect(report).toContain('| 1 / implementer / 0 | claude-sonnet-5, claude-opus-4-8 | 53,802 | 190,890 | 26,636 / 4,778 | 13,099 | $0.6086 |')
     expect(report).toContain('| claude-opus-5-5 (advisor) | 1 | 53,793 | 0 | 0 / 0 | 12,252 | $0.4602 |')
