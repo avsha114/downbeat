@@ -6,14 +6,14 @@
   },
   "metadata": {
     "description": "Downbeat for Claude Code: detailed plans, isolated Workflow workers and core-plus-specialist review with bounded repairs.",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   "plugins": [
     {
       "name": "downbeat",
       "source": "./",
       "description": "Detailed version-2 plans, isolated Workflow workers, and core-plus-specialist review with bounded repairs and durable recovery.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": {
         "name": "avsha114",
         "url": "https://github.com/avsha114"
