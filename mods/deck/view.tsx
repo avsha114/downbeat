@@ -38,6 +38,7 @@ import {
   spacedWords, text, wrapText, type Line, type Section, type Span, type TextRange, type TextSpan,
 } from './layout.ts'
 import { colorOf } from './theme.ts'
+import { logoFit, logoLines } from './logo.ts'
 import { visibleRuns } from '../progress/summary.ts'
 import { runOpening, runTab } from './run-tab.tsx'
 import { runsHeader, runsTab } from './runs-tab.tsx'
@@ -152,6 +153,10 @@ const TAB_DRAWINGS: Partial<Record<DeckTab, TabDrawing>> = {
 }
 const WARNING: TextSpan['color'] = colorOf('attention')
 const FOCUS_HINT = 'ctrl+x tab: keys'
+/** The word every tab's header opens with. */
+const DECK_NAME = 'DOWNBEAT'
+/** Below this many body rows the banner leaves its rows to the tab's body. */
+const BANNER_FROM_ROWS = 44
 const NOTICE_MOST_ROWS = 2
 const FOOTER_GAP = 2
 /** The least gap between two tab Buttons: each starts with its `n:` hotkey, so one column still tells them apart. */
@@ -256,7 +261,7 @@ function deckDrawing(model: DeckModel, actions: DeckActions): DeckDrawing {
 }
 
 function fullDrawing(context: DeckContext): DeckDrawing {
-  const header = guarded(context, 'The header', () => [headerLine(context)])
+  const header = guarded(context, 'The header', () => bannerHeader(context, headerLine(context)))
   const bar = attempt(() => tabBar(context))
   const tabBarRows = bar.isDone ? bar.value.rows : failedPart(context, 'The tab bar', bar.error)
   const notice = noticeLines(context)
@@ -311,6 +316,24 @@ function miniLines(context: DeckContext): Line[] {
       optional: [...footer.actions, footer.refresh, footer.keys],
     })
   })
+}
+
+/** The header row, under the banner when the pane has the rows for it; the banner's wordmark then names the deck. */
+function bannerHeader(context: DeckContext, header: Line): Line[] {
+  if (context.pane.bodyRows < BANNER_FROM_ROWS) return [header]
+  const banner = logoLines(context.width)
+  if (banner.length === 0) return [header]
+  return [...banner, logoFit(context.width) === 'wordmark' ? withoutDeckName(header) : header]
+}
+
+/** `header` without the DOWNBEAT that opens it and the gap after it. */
+function withoutDeckName(header: Line): Line {
+  const [first, ...rest] = header
+  if (first?.kind !== 'text' || first.text !== DECK_NAME) return header
+  const [next, ...after] = rest
+  if (next?.kind !== 'text') return rest
+  const trimmed = next.text.trimStart()
+  return trimmed ? [{ ...next, text: trimmed }, ...after] : after
 }
 
 function headerLine(context: DeckContext): Line {
@@ -1042,7 +1065,7 @@ function drawnNodeCount(row: Line): number {
 function drawText(elements: ElementTable, span: TextSpan, key: string): RenderElement {
   const { Text } = elements
   return (
-    <Text key={key} wrap="truncate-end" {...(span.color ? { color: span.color } : {})} {...(span.isDim ? { dimColor: true } : {})} {...(span.isBold ? { bold: true } : {})}>
+    <Text key={key} wrap="truncate-end" {...(span.color ? { color: span.color } : {})} {...(span.backgroundColor ? { backgroundColor: span.backgroundColor } : {})} {...(span.isDim ? { dimColor: true } : {})} {...(span.isBold ? { bold: true } : {})}>
       {span.text}
     </Text>
   )
@@ -1076,5 +1099,5 @@ function mergedSpans(row: Line): Span[] {
 }
 
 function isSameStyle(first: TextSpan, second: TextSpan): boolean {
-  return first.color === second.color && Boolean(first.isDim) === Boolean(second.isDim) && Boolean(first.isBold) === Boolean(second.isBold)
+  return first.color === second.color && first.backgroundColor === second.backgroundColor && Boolean(first.isDim) === Boolean(second.isDim) && Boolean(first.isBold) === Boolean(second.isBold)
 }

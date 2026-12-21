@@ -18,6 +18,7 @@ import {
 } from './kit/render.ts'
 import { activeTabs, DECK_KEYS, isActiveKey, keyEntry } from '../deck/keys.ts'
 import { CHROME_GLYPHS, clip, displayWidth, safeText } from '../deck/layout.ts'
+import { LOGO_CONDUCTOR_COLUMNS, LOGO_ROWS, LOGO_WITH_WORDMARK_COLUMNS, logoFit, logoLines } from '../deck/logo.ts'
 import { cutBetweenWords, safeLines } from '../lib/text.ts'
 import { NOTICE_MS, SECOND_PRESS_MS, copyOffer, dialogCopyNotice, fillNotice, fillOffer, pressStep, replyFill, replyOffer } from '../deck/actions.ts'
 import { initialDeckState } from '../deck/state.ts'
@@ -340,6 +341,76 @@ async function drawCrafted($: Engine, on: On, model: Promise<DeckModel>, logs: s
   const { clock } = world(on, {})
   await start($, clock)
 }
+
+describe('banner', () => {
+  const TALL_DOCK: DeckSize = { ...DOCK_71, bodyRows: 60 }
+  const TALL_NARROW: DeckSize = { bodyColumns: 57, bodyRows: 60, placement: 'dock' }
+  const TALL_WIDE: DeckSize = { bodyColumns: 126, bodyRows: 60, placement: 'dock' }
+  const HALF_BLOCK = /[▀▄]/
+
+  test('draws the conductor and the wordmark above the header in a tall pane, the header without DOWNBEAT, on every tab', async ($, on) => {
+    const run = SYNTHETIC_VARIANTS['run running']()
+    const dataCharacters = dataCharactersOf(Object.values(run.files).map(file => file.text))
+    await deckOver($, on, run.files, run.now)
+    for (const size of [TALL_DOCK, TALL_WIDE]) {
+      for (const tab of activeTabs()) {
+        await showTab($, tab.id)
+        const ui = await mountDeck($, size)
+        const drawn = await ui.drawn()
+        const rows = drawnRows(drawn)
+        const problems = drawingProblems(drawn, size.bodyColumns, dataCharacters)
+        expect(problems, `${tab.label} tab at ${size.bodyColumns}: ${problems.join('\n')}\n\n${rows.join('\n')}`).toEqual([])
+        expect(rows.slice(0, LOGO_ROWS).every(row => HALF_BLOCK.test(row)), rows.join('\n')).toBe(true)
+        expect(rows[LOGO_ROWS]).not.toStartWith('DOWNBEAT')
+        expect(rows.slice(LOGO_ROWS).some(row => row.startsWith('DOWNBEAT'))).toBe(false)
+        await ui.unmount()
+      }
+    }
+  })
+
+  test('draws the conductor alone where the wordmark does not fit, and keeps DOWNBEAT in the header', async ($, on) => {
+    const run = SYNTHETIC_VARIANTS['run running']()
+    await deckOver($, on, run.files, run.now)
+    const rows = await rowsOf(await mountDeck($, TALL_NARROW))
+    expect(logoFit(TALL_NARROW.bodyColumns)).toBe('conductor')
+    expect(rows.slice(0, LOGO_ROWS).every(row => HALF_BLOCK.test(row))).toBe(true)
+    expect(rows.slice(0, LOGO_ROWS).every(row => row.trimEnd().length <= LOGO_CONDUCTOR_COLUMNS)).toBe(true)
+    expect(rows[LOGO_ROWS]).toStartWith('DOWNBEAT')
+  })
+
+  test('leaves its rows to the body in a pane below the banner\'s height', async ($, on) => {
+    const run = SYNTHETIC_VARIANTS['run running']()
+    await deckOver($, on, run.files, run.now)
+    const rows = await rowsOf(await mountDeck($, DOCK_71))
+    expect(rows[0]).toStartWith('DOWNBEAT')
+    expect(rows.some(row => HALF_BLOCK.test(row))).toBe(false)
+  })
+
+  test('draws its pixels in raw colours and leaves its blank pixels to the theme\'s background', async ($, on) => {
+    const run = SYNTHETIC_VARIANTS['run running']()
+    await deckOver($, on, run.files, run.now)
+    const texts = textsOf(await (await mountDeck($, TALL_DOCK)).drawn())
+    const blocks = texts.filter(node => HALF_BLOCK.test(shownText(node)))
+    expect(blocks.length).toBeGreaterThan(0)
+    expect(blocks.every(node => /^#[0-9a-f]{6}$/.test(String(node.props?.color)))).toBe(true)
+    const painted = texts.filter(node => node.props?.backgroundColor !== undefined)
+    expect(painted.every(node => /^#[0-9a-f]{6}$/.test(String(node.props?.backgroundColor)))).toBe(true)
+    const [tipRow] = logoLines(LOGO_WITH_WORDMARK_COLUMNS)
+    expect(tipRow?.filter(span => span.kind === 'text' && span.backgroundColor !== undefined)).toEqual([])
+    expect(tipRow?.filter(span => span.kind === 'text' && span.text === '▄')).toEqual([{ kind: 'text', text: '▄', color: '#e5341f' }])
+  })
+
+  test('lays the pixels out exactly: each row the full width, the wordmark only past the conductor', () => {
+    for (const width of [LOGO_CONDUCTOR_COLUMNS, LOGO_WITH_WORDMARK_COLUMNS - 1, LOGO_WITH_WORDMARK_COLUMNS, 126]) {
+      const lines = logoLines(width)
+      expect(lines).toHaveLength(LOGO_ROWS)
+      for (const row of lines) expect(displayWidth(row.map(span => span.kind === 'text' ? span.text : '').join(''))).toBe(width)
+    }
+    expect(logoLines(LOGO_CONDUCTOR_COLUMNS - 1)).toEqual([])
+    expect(logoFit(LOGO_WITH_WORDMARK_COLUMNS - 1)).toBe('conductor')
+    expect(logoFit(LOGO_WITH_WORDMARK_COLUMNS)).toBe('wordmark')
+  })
+})
 
 describe('key table', () => {
   test('gives each hotkey to one control, digits only to tabs, and only keys a pane takes', () => {

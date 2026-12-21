@@ -33,7 +33,7 @@ export function pickLayout(size: PaneSize): DeckLayout {
  * Every glyph beyond printable ASCII that the deck itself draws: its chrome and the quotes of the «redacted» mark.
  * Claude Code draws each of them one column wide; add only glyphs it draws narrow.
  */
-export const CHROME_GLYPHS: ReadonlySet<string> = new Set([...'✓✗▸▶◦○◐◌◉◆▪▫⋯·…─│╭╮╰╯┬┴↓↑←→↳▰▮░∙‹«»'])
+export const CHROME_GLYPHS: ReadonlySet<string> = new Set([...'✓✗▸▶◦○◐◌◉◆▪▫⋯·…─│╭╮╰╯┬┴↓↑←→↳▰▮░▀▄∙‹«»'])
 
 const PRINTABLE_ASCII = /^[\x20-\x7e]$/
 
@@ -99,7 +99,10 @@ export function cell(text: string, width: number): string {
   return `${pad(text, width - 1)} `
 }
 
-export type TextStyle = { color?: ThemeKey; isDim?: boolean; isBold?: boolean }
+/** A raw colour, `#` and six hex digits. Only the banner draws one: its pixels keep their colours on every theme. */
+export type HexColor = `#${string}`
+
+export type TextStyle = { color?: ThemeKey | HexColor; backgroundColor?: HexColor; isDim?: boolean; isBold?: boolean }
 
 export type TextSpan = TextStyle & { kind: 'text'; text: string }
 
