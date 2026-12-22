@@ -1,6 +1,6 @@
 {
   "name": "downbeat",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Detailed version-2 plans, isolated Workflow workers, and core-plus-specialist review with bounded repairs and durable recovery.",
   "author": {
     "name": "avsha114",

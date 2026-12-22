@@ -10,8 +10,8 @@ const PLUGIN_MANIFEST = join(PLUGIN_ROOT, '.claude-plugin', 'plugin.json')
 const MARKETPLACE_ROOT = PLUGIN_ROOT
 const MARKETPLACE_MANIFEST = join(MARKETPLACE_ROOT, '.claude-plugin', 'marketplace.json')
 
-const TARGET_VERSION = '1.1.0'
-const PREVIOUS_VERSION = '1.0.0'
+const TARGET_VERSION = '1.1.1'
+const PREVIOUS_VERSION = '1.1.0'
 
 interface PluginEntry {
   name: string
