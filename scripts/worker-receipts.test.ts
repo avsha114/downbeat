@@ -1,17 +1,27 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { stringify } from 'yaml'
 import { fixturePlan } from './fixtures.js'
 import { nativeTransport } from './native.js'
 import { execute, prepare } from './runner.js'
 import { acceptedCompletion, completeWorker, readRequest, startWorker } from './workflow.js'
 
+const completion = vi.hoisted(() => ({ beforeLink: undefined as ((path: string) => void) | undefined }))
+vi.mock('node:fs', async importOriginal => {
+  const fs = await importOriginal<typeof import('node:fs')>()
+  const linkSync: typeof fs.linkSync = (from, to) => {
+    if (String(to).endsWith('.complete')) completion.beforeLink?.(String(to))
+    fs.linkSync(from, to)
+  }
+  return { ...fs, linkSync }
+})
+
 const roots: string[] = []
 const plugin = resolve('..')
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
+afterEach(() => { completion.beforeLink = undefined; for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
 
 function fixture(edit?: (plan: ReturnType<typeof fixturePlan>) => void) {
   const plan = fixturePlan()
@@ -56,6 +66,20 @@ describe('worker completion receipts', () => {
     expect(existsSync(`${path}.complete`)).toBe(false)
     receipt(path, 'code-index')
     expect(completeWorker(path, JSON.stringify(implemented))).toEqual({ completed: request.id })
+  })
+
+  it('shows other processes no completion until all of it is written, and keeps the first of two', async () => {
+    const task = fixture()
+    await task.advance()
+    const path = pending(task.runDir)[0]
+    const completionVisible: boolean[] = []
+    completion.beforeLink = saved => { completionVisible.push(existsSync(saved)) }
+    finish(path)
+    expect(completionVisible).toEqual([false])
+    const saved = readFileSync(`${path}.complete`, 'utf8')
+    expect(JSON.parse(saved)).toMatchObject({ result: implemented, treeHash: expect.any(String), durationMs: expect.any(Number) })
+    expect(() => completeWorker(path, JSON.stringify({ ...implemented, summary: 'Another result' }))).toThrow(expect.objectContaining({ code: 'EEXIST' }))
+    expect(readFileSync(`${path}.complete`, 'utf8')).toBe(saved)
   })
 
   it('refuses, writing nothing, what completeWorker refuses before it writes, and accepts what it saves without saving it', async () => {

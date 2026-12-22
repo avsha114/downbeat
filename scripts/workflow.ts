@@ -5,6 +5,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, writeFi
 import { dirname, join, resolve } from 'node:path'
 import { Ajv } from 'ajv'
 import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk'
+import { createAtomicFile } from './atomic-file.js'
 import { parseReview, validateClosures } from './review.js'
 import { parseImplementation } from './implementation.js'
 import { PERSISTED_ROUND_CEILING, acquireRunLock, parseJournal, runDirectory } from './journal.js'
@@ -141,6 +142,7 @@ export function completeWorker(path: string, source: string): object {
   const { request, result, start } = acceptedCompletion(path, source)
   const treeHash = fingerprint(request.dispatch.worktree)
   if (request.dispatch.role !== 'implementer' && treeHash !== request.beforeHash) throw new Error('Reviewer modified the worktree')
-  writeFileSync(`${path}.complete`, JSON.stringify({ result, treeHash, durationMs: Math.max(0, Date.now() - start) }), { flag: 'wx', mode: 0o600 })
+  // Other processes parse the completion as soon as it exists, and a second save must fail with EEXIST, not replace it.
+  createAtomicFile(`${path}.complete`, JSON.stringify({ result, treeHash, durationMs: Math.max(0, Date.now() - start) }))
   return { completed: request.id }
 }

@@ -23,6 +23,14 @@ vi.mock('./workflow.js', async importOriginal => {
   return { ...workflow, startWorker: (path: string) => { claim.beforeStart?.(path); return workflow.startWorker(path) } }
 })
 
+const lease = vi.hoisted(() => ({ beforeRename: undefined as ((path: string) => void) | undefined }))
+vi.mock('./atomic-file.js', async importOriginal => {
+  const atomic = await importOriginal<typeof import('./atomic-file.js')>()
+  const writeAtomicFile: typeof atomic.writeAtomicFile = (dest, content, opts) =>
+    atomic.writeAtomicFile(dest, content, dest.endsWith('.lease') ? { ...opts, beforeRename: () => lease.beforeRename?.(dest) } : opts)
+  return { ...atomic, writeAtomicFile }
+})
+
 const plugin = resolve('..')
 const STAGE_BRANCH = 'downbeat/demo-0123456789ab/stage-1'
 const CONFIG_FILE = 'orchestrate-plan.config.json'
@@ -41,6 +49,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   claim.beforeStart = undefined
+  lease.beforeRename = undefined
   vi.unstubAllEnvs()
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
@@ -414,6 +423,16 @@ describe('binding a request that grants an MCP server', () => {
     expect(next).not.toBe(task.path)
     expect((await bindAndClose(root, task.profile, next)).processes).toHaveLength(1)
     expect(readdirSync(markers)).toEqual(['configured'])
+  }, 60_000)
+
+  it('shows a process polling for the lease no file until the whole lease is written', async () => {
+    const { root } = configuredPlugin()
+    const task = await runWithRequest([], {})
+    const leaseVisible: boolean[] = []
+    lease.beforeRename = path => { leaseVisible.push(existsSync(path)) }
+    await bindAndClose(root, task.profile, task.path)
+    expect(leaseVisible).toEqual([false])
+    expect(JSON.parse(readFileSync(`${task.path}.lease`, 'utf8'))).toEqual({ pid: process.pid, startedAt: expect.any(Number) })
   }, 60_000)
 
   it('binds a request that grants no server without reading the configuration', async () => {

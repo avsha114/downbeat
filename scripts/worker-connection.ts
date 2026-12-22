@@ -9,6 +9,7 @@ import { Ajv2019 } from 'ajv/dist/2019.js'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk'
+import { writeAtomicFile } from './atomic-file.js'
 import { completeWorker, readRequest, startWorker, type Request } from './workflow.js'
 import { INSTRUCTIONS_END, McpGrantRefusal, grantedMcpServers, mismatchedMcpServers, requestMcpGrants, workerPrompt, workerTools } from './transport.js'
 import { configuredRunMcp, status } from './runner.js'
@@ -141,7 +142,9 @@ export class WorkerConnection {
     const instructions = bindInstructions(this.pluginRoot, this.profileDir, request)
     startWorker(path)
     this.path = path
-    writeFileSync(`${path}.lease`, JSON.stringify({ pid: process.pid, startedAt: Date.now() }), { flag: 'wx', mode: 0o600 })
+    // The binding process polls for the lease and parses it as soon as it exists, so it must never appear half written.
+    // startWorker's exclusive claim already leaves this process its only writer.
+    writeAtomicFile(`${path}.lease`, JSON.stringify({ pid: process.pid, startedAt: Date.now() }))
     const claimed = readRequest(path)
     this.request = claimed
     const servers = claimedMcpServers(claimed, confirmed, this.pluginRoot, this.profileDir)

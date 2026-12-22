@@ -6,11 +6,11 @@ import { afterAll, describe, expect, it, vi } from 'vitest'
 
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>()
-  return { ...actual, closeSync: vi.fn(actual.closeSync), renameSync: vi.fn(actual.renameSync), writeSync: vi.fn(actual.writeSync) }
+  return { ...actual, closeSync: vi.fn(actual.closeSync), linkSync: vi.fn(actual.linkSync), renameSync: vi.fn(actual.renameSync), writeSync: vi.fn(actual.writeSync) }
 })
 
-import { closeSync, renameSync, writeSync } from 'node:fs'
-import { WriteFailure, writeAtomicFile } from './atomic-file.js'
+import { closeSync, linkSync, renameSync, writeSync } from 'node:fs'
+import { createAtomicFile, WriteFailure, writeAtomicFile } from './atomic-file.js'
 const TEMP_DIRS: string[] = []
 afterAll(() => {
   for (const dir of TEMP_DIRS) rmSync(dir, { recursive: true, force: true })
@@ -137,5 +137,35 @@ describe('writeAtomicFile — concurrency & idempotency', () => {
     }
     expect(thrown, 'a close error after a failed write hid the write error').toBeInstanceOf(WriteFailure)
     expect(readdirSync(dir), 'a failed write whose close failed left its temp file behind').toEqual([])
+  })
+})
+
+describe('createAtomicFile', () => {
+  it('shows a reader no file until the whole content is on disk, and leaves no temp file', () => {
+    const dir = scaffold('create-atomic-whole-')
+    const dest = join(dir, 'target.json')
+    const content = JSON.stringify({ pad: 'x'.repeat(2000) })
+    const link = vi.mocked(linkSync).getMockImplementation()!
+    let observed: { visible: boolean; staged: string } | undefined
+    vi.mocked(linkSync).mockImplementationOnce((from, to) => {
+      observed = { visible: existsSync(dest), staged: readFileSync(from, 'utf8') }
+      link(from, to)
+    })
+    createAtomicFile(dest, content)
+    expect(observed).toEqual({ visible: false, staged: content })
+    expect(readFileSync(dest, 'utf8')).toBe(content)
+    expect(statSync(dest).mode & 0o777).toBe(0o600)
+    expect(readdirSync(dir)).toEqual(['target.json'])
+  })
+
+  it('refuses with EEXIST to replace a file or follow a symlink, leaving both and no temp file', () => {
+    const dir = scaffold('create-atomic-exclusive-')
+    const dest = join(dir, 'target.json')
+    const dangling = join(dir, 'dangling.json')
+    createAtomicFile(dest, 'first')
+    symlinkSync(join(dir, 'elsewhere.json'), dangling)
+    for (const path of [dest, dangling]) expect(() => createAtomicFile(path, 'second')).toThrow(expect.objectContaining({ code: 'EEXIST' }))
+    expect(readFileSync(dest, 'utf8')).toBe('first')
+    expect(readdirSync(dir).sort()).toEqual(['dangling.json', 'target.json'])
   })
 })

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { closeSync, fsyncSync, openSync, renameSync, unlinkSync, writeSync } from 'node:fs'
+import { closeSync, fsyncSync, linkSync, openSync, renameSync, unlinkSync, writeSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 
 export class WriteFailure extends Error {
@@ -24,7 +24,8 @@ export interface WriteAtomicOpts {
   beforeRename?: () => void
 }
 
-export function writeAtomicFile(dest: string, content: string, opts: WriteAtomicOpts = {}): void {
+// Writes `content` in full to a new temp file beside `dest` and returns its open descriptor and path.
+function stageFile(dest: string, content: string, opts: WriteAtomicOpts): { fd: number; tmp: string } {
   const dir = dirname(dest)
   const suffix = opts.tempSuffix ?? randomBytes(6).toString('hex')
   const tmp = join(dir, `.${basename(dest)}.${suffix}.tmp`)
@@ -49,7 +50,12 @@ export function writeAtomicFile(dest: string, content: string, opts: WriteAtomic
     if (code === 'ENOSPC') throw new WriteFailure('ENOSPC', 'ENOSPC')
     throw err
   }
+  return { fd, tmp }
+}
 
+/** Replaces `dest` with `content`; a reader sees the old file or the whole new one. */
+export function writeAtomicFile(dest: string, content: string, opts: WriteAtomicOpts = {}): void {
+  const { fd, tmp } = stageFile(dest, content, opts)
   try {
     closeSync(fd)
     opts.beforeRename?.()
@@ -59,6 +65,20 @@ export function writeAtomicFile(dest: string, content: string, opts: WriteAtomic
     const code = errnoCode(err)
     if (code === 'EXDEV') throw new WriteFailure('EXDEV', 'EXDEV')
     throw err
+  }
+}
+
+/**
+ * Creates `dest` holding `content`; a reader sees no file or the whole one. An existing `dest` is kept and the call
+ * throws an error whose code is `EEXIST`, so of several writers only the first succeeds.
+ */
+export function createAtomicFile(dest: string, content: string): void {
+  const { fd, tmp } = stageFile(dest, content, {})
+  try {
+    closeSync(fd)
+    linkSync(tmp, dest)
+  } finally {
+    removeTemp(tmp)
   }
 }
 
