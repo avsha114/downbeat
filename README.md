@@ -16,17 +16,16 @@
 </p>
 
 <p align="center">
-  <strong>Plan it. Run it in isolation. Review what matters.</strong><br>
-  Plan-first orchestration for Claude Code: from feature idea to a reviewed, merge-ready branch.
+  A Claude Code plugin that plans a feature in stages, runs each stage in its own git worktree and reviews the result before you merge.
 </p>
 
 <p align="center">
-  <a href="#features">Features</a> •
-  <a href="#installation">Installation</a> •
-  <a href="#quick-start">Quick start</a> •
-  <a href="#commands">Commands</a> •
-  <a href="#how-it-works">How it works</a> •
-  <a href="#configuration">Configuration</a> •
+  <a href="#features">Features</a> |
+  <a href="#installation">Installation</a> |
+  <a href="#quick-start">Quick start</a> |
+  <a href="#commands">Commands</a> |
+  <a href="#how-it-works">How it works</a> |
+  <a href="#configuration">Configuration</a> |
   <a href="docs/reference.md">Reference</a>
 </p>
 
@@ -34,9 +33,9 @@
 
 ## Features
 
-- **Readable plans.** Every stage names its files, acceptance criteria, checks, worker model and effort. No hidden plans.
+- **Readable plans.** Every stage names its files, acceptance criteria, checks, worker model and effort.
 - **Isolated workers.** Each stage runs in its own git worktree with its own worker. A path guard blocks writes outside it, and workers get MCP servers only when the plan grants them.
-- **Review aimed at real risks.** A core correctness reviewer always runs. Specialists (security, architecture, UX, …) join only when the plan names that risk.
+- **Review aimed at real risks.** A core correctness reviewer always runs. Specialists (for example security, architecture or UX) join only when the plan names that risk.
 - **Bounded repairs.** Failed checks or review findings get a fixed number of repair rounds. When the approach is wrong, the run stops instead of looping.
 - **Durable runs.** Every run keeps a journal on disk. Resume after a crash, compaction or a closed terminal with `--resume`.
 - **You decide when to merge.** A run ends at `awaiting-merge` with a report. Nothing lands on your branch without your OK.
@@ -135,14 +134,14 @@ If a run stops (blocked stage, crash, closed terminal), continue it with:
 ## How it works
 
 ```
-/plan-epic ──▶ /plan-dev ──▶ /orchestrate ──▶ /finalize-plan
+/plan-epic --> /plan-dev --> /orchestrate --> /finalize-plan
  (optional)    YAML plan     isolated run      you merge
 ```
 
 1. **Plan.** `/plan-dev` investigates your code and writes a plan to `docs/dev/<feature>/plans/`. Each stage lists its files, brief, acceptance criteria, check commands and reviewers.
 2. **Prepare.** `/orchestrate` validates the plan, needs a clean checkout, and creates a run under `.downbeat/runs/<run-id>/`. Git ignores it locally.
 3. **Execute.** Each stage starts once its dependencies have merged, in its own worktree:
-   **implement → run checks → review → repair (bounded)**.
+   **implement, run checks, review, repair (bounded)**.
    Independent stages run in parallel.
 4. **Integrate.** An integration review checks the stages together.
 5. **Report.** `report.md` lists results, findings, the models that served each worker and estimated cost. The run waits for `/finalize-plan`.
@@ -233,4 +232,4 @@ To run Downbeat from a checkout, start Claude Code with `claude --plugin-dir .`.
 
 ## License
 
-[MIT](LICENSE) © avsha114
+[MIT](LICENSE), copyright avsha114
