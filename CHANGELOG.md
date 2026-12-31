@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.2 - Widget panes and steadier mod tests (2026-12-31)
 
 - Deck: as a widget, the desktop app's small form of a minimized pane, the deck and the detail pane draw their mini at any height, with no controls, and say that the expanded pane shows the rest.
 - Actions: when an app was asked to take a copy or a fill and none answered, the deck says that the clipboard or the prompt may hold the text, not that another plugin refused it.
