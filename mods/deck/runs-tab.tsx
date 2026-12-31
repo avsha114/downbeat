@@ -3,7 +3,7 @@
 // every scan problem. Its mini form is the run rows alone. Pure: lines in the deck's line model.
 import type { DownbeatProgressRun as Run } from '../progress/types.ts'
 import type { DeckContext, FocusedContext, TabDrawing } from './view.tsx'
-import { cell, line, moreLine, padStart, panel, text, type ButtonSpan, type Line, type Section, type TextStyle } from './layout.ts'
+import { cell, isGlance, line, moreLine, padStart, panel, text, type ButtonSpan, type Line, type Section, type TextStyle } from './layout.ts'
 import { colorOf } from './theme.ts'
 import { ago, claimText } from '../progress/summary.ts'
 import { livenessWords, stageCounts, waveText } from './run-tab.tsx'
@@ -67,11 +67,12 @@ function runButton(context: DeckContext, run: Run, rowWidth: number): ButtonSpan
   }
 }
 
+/** How many dormant runs the list holds or hides, with the key that changes it where one is drawn. */
 function dormantLine(context: DeckContext): Line | undefined {
   const dormant = context.data.snapshot.runs.filter(run => run.liveness === 'dormant').length
   if (dormant === 0) return undefined
-  if (context.state.showDormant) return line(`  ${dormant} dormant run${dormant === 1 ? '' : 's'} listed: d hides them`, DIM)
-  return line(`  ${dormant} dormant run${dormant === 1 ? '' : 's'} hidden: d lists them`, DIM)
+  const [state, key] = context.state.showDormant ? ['listed', ': d hides them'] : ['hidden', ': d lists them']
+  return line(`  ${dormant} dormant run${dormant === 1 ? '' : 's'} ${state}${isGlance(context.pane) ? '' : key}`, DIM)
 }
 
 function runRows(context: DeckContext, rowWidth: number): Line[] {

@@ -46,8 +46,8 @@ import {
 } from '../deck/detail-pane.tsx'
 import { checkLogTailOf, isReadableLogSize, isTailOf, itemCopyOffer, itemPath, type CheckLogTail, type LogFile } from '../deck/detail-items.tsx'
 import {
-  copyNotice, copyOffer, dialogCopyNotice, failureNotice, fillKind, fillNotice, fillOffer, NOTICE_MS, pressStep, replyFill, type FillAction, type FillPress,
-  type Offer, type ReplyPress,
+  copyNotice, copyOffer, dialogCopyNotice, failureNotice, fillKind, fillNotice, fillOffer, isCopiedInstead, NOTICE_MS, pressStep, replyFill,
+  type FillAction, type FillPress, type Offer, type ReplyPress,
 } from '../deck/actions.ts'
 import {
   CLAIM_REFRESH_MS, claimDirectory, claimFileText, claimPath, electionOf, installOfClaimFile, isFreshClaim, lastSeenAfterRead, nextElectionSessions,
@@ -1331,7 +1331,7 @@ async function fillPrompt($: EngineInterface, press: FillPress, text: string, su
   deckState = patchedState(deckState, { pendingFill: undefined })
   const kind = fillKind(press.action)
   const filled = await $.prompt.fill({ text, mode: 'replace' })
-  if (filled.isFilled || filled.refusal !== 'dialog') return showNotice($, fillNotice(filled, text, kind))
+  if (!isCopiedInstead(filled)) return showNotice($, fillNotice(filled, text, kind))
   showNotice($, dialogCopyNotice(await $.ui.copy({ text, surface }), kind))
 }
 

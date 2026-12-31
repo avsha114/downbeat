@@ -7,9 +7,12 @@
 // below the rule (./detail-items.tsx), report.md or questions.md after it as plain rows. Inline the pane asks for the
 // rows that draw it in full; the mini, drawn when it gets fewer, fits the body's rows between the bars and says that a
 // taller pane shows the rest or the document; below forty columns the pane draws its title alone. A target whose run or
-// stage is gone draws why, with the way back. Pure: the hooks module hands in the element table, the model and the
-// actions it closes over; every string run data carries passes the deck's own cleaners (./view.tsx), its free text
-// redacted, before any part draws it, a brief line by line so its lines and lists stay as written.
+// stage is gone draws why, with the way back. As a widget, the small form of a minimized pane, which a press may not
+// reach, the pane draws the mini with no way back, sub-tabs or footer, each Button left in a row as its label, and
+// names the expanded pane for what it leaves out; seated full it lays out as a dock of that size does. Pure: the hooks
+// module hands in the element table, the model and the actions it closes over, and the module keeps only the briefs it
+// last cleaned; every string run data carries passes the deck's own cleaners (./view.tsx), its free text redacted,
+// before any part draws it, a brief line by line so its lines and lists stay as written.
 import type { ElementTable, RenderElement, RenderSurface } from 'claude-code'
 import type {
   DownbeatProgressPlanDetail as PlanDetail,
@@ -23,11 +26,12 @@ import type { Offer } from './actions.ts'
 import type { DetailState, DetailTarget, ItemTarget, StageTarget } from './state.ts'
 import { detailTabKeyId, detailTabs, type DeckKeyEntry, type DetailTab } from './keys.ts'
 import {
-  clip, detailKeyButton, displayWidth, fitLine, line, lineWidth, MINI_BELOW_ROWS, MINI_MOST_ROWS, moreLine, packLines, panel, pickLayout, safeText, text,
-  wrapText, type Line, type Span, type TextStyle,
+  clip, detailKeyButton, displayWidth, fitLine, fullerPane, isGlance, line, lineWidth, MINI_BELOW_ROWS, MINI_MOST_ROWS, moreLine, packLines, panel,
+  pickLayout, safeText, text, unpressable, widening, wrapText, type Line, type Span, type TextStyle,
 } from './layout.ts'
 import {
-  cleanRun, cleanRunDetail, documentRows, drawDeck, drawingSignature, focusedWorkers, plainRunText, redactedRunText, type DeckDrawing, type DeckPane,
+  cleanRun, cleanRunDetail, documentRows, drawDeck, drawingSignature, focusedWorkers, plainRunText, redactedRunText, remembered, type DeckDrawing,
+  type DeckPane,
 } from './view.tsx'
 import { PHASE_ROLES, phaseOf, stageTime } from './run-tab.tsx'
 import { detailTabBadge, stageBlocks, type DetailBlock, type StageView } from './detail-stage.tsx'
@@ -98,11 +102,11 @@ const NOTICE_MOST_ROWS = 2
 const PANEL_INSET = 4
 const RULE = '─'
 const TITLE_PREFIX = 'Downbeat › '
-/** What the mini's last row says of the body rows it leaves out. */
-const HIDDEN_ROWS = 'more · a taller pane shows all'
-const HIDDEN_DOCUMENT = '↓ a taller pane shows the document'
 const INTEGRATION_STAGE = '_integration'
 const LINE_BREAKS = /\r\n?|\n/
+/** The briefs kept as their cleaned lines: the shown stage's, with room for the stages stepped to last. */
+const BRIEFS_KEPT = 4
+const briefLines = new Map<string, readonly string[]>()
 
 /**
  * The body rows the pane asks for when it opens inline above the prompt: the fewest that draw it in full rather than
@@ -148,18 +152,20 @@ export function failedDetail(elements: ElementTable, error: unknown, commandName
   )
 }
 
+/** The detail's rows cut to the pane's width; a widget draws each Button left in them as its label. */
 function fittedDrawing(model: DetailModel, actions: DetailActions): DeckDrawing {
   const drawing = detailDrawing(model, actions)
-  return { ...drawing, lines: drawing.lines.map(row => fitLine(row, model.pane.bodyColumns)) }
+  const lines = isGlance(model.pane) ? drawing.lines.map(unpressable) : drawing.lines
+  return { ...drawing, lines: lines.map(row => fitLine(row, model.pane.bodyColumns)) }
 }
 
 function detailDrawing(model: DetailModel, actions: DetailActions): DeckDrawing {
   const width = model.pane.bodyColumns
   const data = detailData(model)
   if (data.kind === 'item') return itemDrawing(data, model, actions)
-  if (data.kind !== 'stage') return { lines: staleLines(data, actions) }
+  if (data.kind !== 'stage') return { lines: staleLines(data, model.pane, actions) }
   const layout = pickLayout(model.pane)
-  if (layout === 'too-narrow') return { lines: tooNarrowLines(data, actions) }
+  if (layout === 'too-narrow') return { lines: tooNarrowLines(data, model.pane, actions) }
   const context: DetailContext = { data, pane: model.pane, layout, width, state: model.state, actions }
   return { lines: layout === 'mini' ? miniLines(context) : fullLines(context) }
 }
@@ -193,29 +199,44 @@ function plannedBrief(plan: PlanDetail, stageId: string): string | undefined {
   return plan.stages.find(candidate => plainRunText(candidate.id) === stageId)?.brief
 }
 
-/** A secret only the joined lines show draws the text as one redacted paragraph instead. */
-function cleanedLines(value: string): string[] {
-  const lines = redactSecrets(value).split(LINE_BREAKS).map(redactedRunText)
-  const joined = lines.join(' ')
-  return redactedLine(joined) === joined ? lines : [redactedRunText(value)]
+/**
+ * A brief's lines, cleaned, from memory for a brief cleaned before: every drawing and every signature of a stage asks
+ * for its brief's. A secret only the joined lines show draws the text as one redacted paragraph instead.
+ */
+function cleanedLines(value: string): readonly string[] {
+  return remembered(briefLines, value, BRIEFS_KEPT, () => {
+    const lines = redactSecrets(value).split(LINE_BREAKS).map(redactedRunText)
+    const joined = lines.join(' ')
+    return redactedLine(joined) === joined ? lines : [redactedRunText(value)]
+  })
 }
 
 function backButton(actions: DetailActions): Span {
   return detailKeyButton('back', () => actions.back())
 }
 
+/** `‹ b: back` and the gap before a title; nothing in a widget, which draws no control. */
+function backHead(pane: DeckPane, actions: DetailActions): Line {
+  return isGlance(pane) ? [] : [text('‹ ', DIM), backButton(actions), text('  ')]
+}
+
+/** `‹ b: back` on a row of its own; no row in a widget. */
+function backRows(pane: DeckPane, actions: DetailActions): Line[] {
+  return isGlance(pane) ? [] : [[text('‹ ', DIM), backButton(actions)]]
+}
+
 /** `‹ b: back` and what the pane shows instead of a stage: none chosen, or a run or stage no longer listed. */
-function staleLines(data: Exclude<DetailData, { kind: 'stage' | 'item' }>, actions: DetailActions): Line[] {
-  const back: Line = [text('‹ ', DIM), backButton(actions), text('  Downbeat detail', { isBold: true })]
+function staleLines(data: Exclude<DetailData, { kind: 'stage' | 'item' }>, pane: DeckPane, actions: DetailActions): Line[] {
+  const back: Line = isGlance(pane) ? [text('Downbeat detail', { isBold: true })] : [text('‹ ', DIM), backButton(actions), text('  Downbeat detail', { isBold: true })]
   if (data.kind === 'none') return [back, line('No stage chosen: open one from the deck\'s Run tab.', DIM)]
   if (data.kind === 'run-gone') return [back, line(`Run ${plainRunText(data.target.runId)} is no longer listed.`, WARNING)]
   return [back, line(`Stage ${plainRunText(data.target.stageId)} is no longer in ${data.run.plan}.`, WARNING)]
 }
 
 /** Below forty columns: the way back, the stage and its phase, and how to see more. */
-function tooNarrowLines(data: StageData, actions: DetailActions): Line[] {
+function tooNarrowLines(data: StageData, pane: DeckPane, actions: DetailActions): Line[] {
   const phase = phaseOf(data.stage, data.run, data.view.detail?.checksRunning ?? [])
-  return [[text('‹ ', DIM), backButton(actions)], line(`${data.stage.id} ${phase} r${data.stage.round}`), line('Widen to read the stage.', DIM)]
+  return [...backRows(pane, actions), line(`${data.stage.id} ${phase} r${data.stage.round}`), line(`${widening(pane)} to read the stage.`, DIM)]
 }
 
 /** `‹ b: back  3 Stage title · repair r2 · 41m`: the name clipped first, so the phase and time stay. */
@@ -224,7 +245,7 @@ function titleLine(context: DetailContext): Line {
   const phase = phaseOf(stage, run, view.detail?.checksRunning ?? [])
   const role = PHASE_ROLES[phase]
   const tail = ` · ${phase} r${stage.round} · ${stageTime(stage, run, view.detail, view.now)}`
-  const head: Line = [text('‹ ', DIM), backButton(context.actions), text('  ')]
+  const head = backHead(context.pane, context.actions)
   const name = stage.title === '' || stage.title === stage.id ? stage.id : `${stage.id} ${stage.title}`
   const room = Math.max(displayWidth(stage.id), context.width - lineWidth(head) - displayWidth(tail))
   return [...head, text(clip(name, room), { isBold: true }), text(tail, role ? { color: colorOf(role) } : DIM)]
@@ -308,22 +329,25 @@ function fullLines(context: DetailContext): Line[] {
   ]
 }
 
-/** At most eight rows: the title, the sub-tabs, as many of the body's rows as fit with a `↓N more` row, the footer. */
+/**
+ * At most eight rows: the title, the sub-tabs, as many of the body's rows as fit with a `↓N more` row, the footer. A
+ * widget draws neither the sub-tabs nor the footer.
+ */
 function miniLines(context: DetailContext): Line[] {
   const most = Math.max(1, Math.min(MINI_MOST_ROWS, context.pane.bodyRows))
-  const tabBar = tabBarLines(context)
+  const tabBar = isGlance(context.pane) ? [] : tabBarLines(context)
   const notice = noticeLines(context)
-  const footer = packLines(footerItems(context), context.width, FOOTER_GAP)
+  const footer = isGlance(context.pane) ? [] : packLines(footerItems(context), context.width, FOOTER_GAP)
   const content = bodyLines(context, (title, rows) => [line(title, DIM), ...rows], context.width)
   const room = most - 1 - tabBar.length - notice.length - footer.length
-  return [titleLine(context), ...tabBar, ...fittedContent(content, room), ...notice, ...footer]
+  return [titleLine(context), ...tabBar, ...fittedContent(content, room, context.pane), ...notice, ...footer]
 }
 
 /** As many of the body's rows as `room` holds; when some are left out, a last row that says how to show them. */
-function fittedContent(content: readonly Line[], room: number): Line[] {
+function fittedContent(content: readonly Line[], room: number, pane: DeckPane): Line[] {
   if (content.length <= room) return [...content]
   if (room <= 0) return []
-  return [...content.slice(0, room - 1), moreLine(content.length - (room - 1), HIDDEN_ROWS)]
+  return [...content.slice(0, room - 1), moreLine(content.length - (room - 1), `more · ${fullerPane(pane)} shows all`)]
 }
 
 /**
@@ -333,7 +357,7 @@ function fittedContent(content: readonly Line[], room: number): Line[] {
 function itemDrawing(data: ItemData, model: DetailModel, actions: DetailActions): DeckDrawing {
   const layout = pickLayout(model.pane)
   const heading = itemHeading(data.target, data.view)
-  if (layout === 'too-narrow') return { lines: [[text('‹ ', DIM), backButton(actions)], line(heading), line('Widen to read it.', DIM)] }
+  if (layout === 'too-narrow') return { lines: [...backRows(model.pane, actions), line(heading), line(`${widening(model.pane)} to read it.`, DIM)] }
   const context: ItemContext = { data, pane: model.pane, layout, width: model.pane.bodyColumns, state: model.state, actions }
   if (layout === 'mini') return { lines: itemMiniLines(context) }
   const document = itemDocument(data.target, data.view)
@@ -342,7 +366,7 @@ function itemDrawing(data: ItemData, model: DetailModel, actions: DetailActions)
 
 /** `‹ b: back  Finding FR-9 · major · open`, the heading clipped to the row. */
 function itemTitleLine(context: ItemContext): Line {
-  const head: Line = [text('‹ ', DIM), backButton(context.actions), text('  ')]
+  const head = backHead(context.pane, context.actions)
   const heading = itemHeading(context.data.target, context.data.view)
   return [...head, text(clip(heading, Math.max(1, context.width - lineWidth(head))), { isBold: true })]
 }
@@ -374,15 +398,15 @@ function itemFullLines(context: ItemContext): Line[] {
 }
 
 /**
- * At most eight rows: the title, as many of the body's rows as fit with a `↓N more` row, a row saying a taller pane
- * shows the document when the item has one, the notice and the footer.
+ * At most eight rows: the title, as many of the body's rows as fit with a `↓N more` row, a row saying which
+ * pane shows the document when the item has one, the notice and the footer. A widget draws no footer.
  */
 function itemMiniLines(context: ItemContext): Line[] {
   const most = Math.max(1, Math.min(MINI_MOST_ROWS, context.pane.bodyRows))
   const notice = noticeLines(context)
-  const footer = packLines(itemFooterItems(context), context.width, FOOTER_GAP)
+  const footer = isGlance(context.pane) ? [] : packLines(itemFooterItems(context), context.width, FOOTER_GAP)
   const content = itemBodyLines(context, (title, rows) => [line(title, DIM), ...rows], context.width)
-  const documentHint = itemDocument(context.data.target, context.data.view) === undefined ? [] : [line(HIDDEN_DOCUMENT, DIM)]
+  const documentHint = itemDocument(context.data.target, context.data.view) === undefined ? [] : [line(`↓ ${fullerPane(context.pane)} shows the document`, DIM)]
   const room = most - 1 - documentHint.length - notice.length - footer.length
-  return [itemTitleLine(context), ...fittedContent(content, room), ...documentHint, ...notice, ...footer]
+  return [itemTitleLine(context), ...fittedContent(content, room, context.pane), ...documentHint, ...notice, ...footer]
 }

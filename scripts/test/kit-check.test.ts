@@ -11,6 +11,8 @@ const BETA = 'mods/tests/beta.test.tsx'
 const GAMMA = 'mods/tests/gamma.test.ts'
 const BACKTRACK = 'a long line built to make a pattern backtrack > '
 const TIMED_OUT = 'Error: timed out after 5000 ms'
+/** What the mod tests' timing kit starts the message of an assertion on elapsed time with, read from the kit itself. */
+const ELAPSED_TIME = /^export const ELAPSED_TIME = '([^']+)'$/m.exec(readFileSync(join(PLUGIN, 'mods', 'tests', 'kit', 'timing.ts'), 'utf8'))?.[1] ?? 'mods/tests/kit/timing.ts exports no ELAPSED_TIME'
 const LEFT_IN_TEMP = 'left-by-another-program'
 const SHELLS = ['/bin/sh', '/bin/dash'].filter(shell => existsSync(shell))
 
@@ -172,6 +174,9 @@ describe('a whole run whose failures are all wall-clock tests', () => {
     ['a timeout with the Error prefix', 'slow press', TIMED_OUT],
     ['a timeout with no prefix', 'slow press', 'timed out after 750 ms'],
     ['a title under the backtrack group, whatever its error', `${BACKTRACK}takes at most twice the time`, 'AssertionError: 66.3 ms, then 222.3 ms'],
+    ['an assertion on elapsed time', 'signs the larger run', `AssertionError: ${ELAPSED_TIME}: 126 columns`],
+    ['an assertion on elapsed time under another error name', 'signs the larger run', `Error: ${ELAPSED_TIME}: 126 columns`],
+    ['an assertion on elapsed time with no error name', 'signs the larger run', `${ELAPSED_TIME}: 126 columns`],
   ])('passes when the file then passes alone: %s', (_shape, title, error) => {
     const { box, status, output } = run([
       redRun({ path: ALPHA, passed: 1, failures: [{ title, error }] }, { path: BETA, passed: 2 }),
@@ -301,6 +306,17 @@ describe('a whole run that cannot be judged on load', () => {
     const { box, status } = run([redRun({ path: ALPHA, failures: [{ title: 'wrong', error: `${TIMED_OUT} waiting for the fixture` }] })])
     expect(status).toBe(1)
     expect(box.callCount()).toBe(1)
+  })
+
+  it.each([
+    ['later on its first error line', `AssertionError: the rows, their ${ELAPSED_TIME}: 12 ms`],
+    ['with no colon after them', `AssertionError: ${ELAPSED_TIME} of 12 ms`],
+    ['in its title alone', 'AssertionError: expect(received).toBe()'],
+  ])('is red with no alone run on a failure holding the words of an assertion on elapsed time %s', (_name, error) => {
+    const { box, status, output } = run([redRun({ path: ALPHA, failures: [{ title: `${ELAPSED_TIME}: wrong`, error }] })])
+    expect(status).toBe(1)
+    expect(box.callCount()).toBe(1)
+    expect(output).toContain('kit red: 1 failure(s) are not wall-clock tests')
   })
 
   it('is red with no alone run on a failure with no error line', () => {

@@ -6,9 +6,9 @@
 // every question is listed with no state. Where questions.md holds anything its name is a Button that opens it in the
 // detail pane, as `o` does. Its mini lists the question ids beside that Button. Pure: lines in the deck's line model.
 import type { DownbeatProgressQuestions as Questions, DownbeatProgressRunDetail as RunDetail } from '../progress/types.ts'
-import type { DrawnQuestion, DrawnQuestions, FocusedContext, TabDrawing, TabOpening } from './view.tsx'
+import type { DeckPane, DrawnQuestion, DrawnQuestions, FocusedContext, TabDrawing, TabOpening } from './view.tsx'
 import {
-  clip, displayWidth, fixedSection, line, panel, rowButton, text, wrapText, type ButtonSpan, type Line, type Section, type TextSpan, type TextStyle,
+  clip, displayWidth, fixedSection, fullerPane, line, panel, rowButton, text, wrapText, type ButtonSpan, type Line, type Section, type TextSpan, type TextStyle,
 } from './layout.ts'
 import { colorOf } from './theme.ts'
 import { NO_QUESTION_QUEUED, replyButtonLabel } from './actions.ts'
@@ -151,13 +151,13 @@ function questionsMini(context: FocusedContext): Line[] {
   if (!questions || !holdsQuestions(questions)) return noQuestionsLines(detail, context.width).slice(0, 1)
   const open = questionsButton(context)
   const room = context.width - displayWidth(open.label) - displayWidth(MINI_SEPARATOR)
-  return [[open, text(`${MINI_SEPARATOR}${clip(miniIdsText(questions, room), room)}`, DIM)]]
+  return [[open, text(`${MINI_SEPARATOR}${clip(miniIdsText(questions, room, context.pane), room)}`, DIM)]]
 }
 
 /** `2 queued: Q1 Q2`, as many ids as `room` holds and the count of the rest; for a file with none, how to read it. */
-function miniIdsText(questions: Questions, room: number): string {
+function miniIdsText(questions: Questions, room: number, pane: DeckPane): string {
   const ids = questions.items.map(item => item.id)
-  if (ids.length === 0) return 'no Q<n> heading: a taller pane shows it'
+  if (ids.length === 0) return `no Q<n> heading: ${fullerPane(pane)} shows it`
   const head = `${ids.length} queued:`
   const shown: string[] = []
   for (const id of ids) {

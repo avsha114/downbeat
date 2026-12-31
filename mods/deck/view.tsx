@@ -1,8 +1,11 @@
 // The Downbeat Deck pane: a header, a tab bar, the tab's body, a notice and a footer of actions, drawn from the progress
 // mod's snapshot, the focused run's detail and the deck's state. A tab whose body runs long (Workers, Findings, Report,
 // Log, Questions) draws it below the notice and the footer, and the engine scrolls it; report.md and questions.md
-// follow as plain rows wrapped to the width. Pure: the hooks module hands in the element table, the model and the
-// actions it closes over; the module keeps only the run files it last cleaned and the rows it wrapped them to.
+// follow as plain rows wrapped to the width. Seated full, over the surface's whole window, the deck lays out as a dock
+// of that size does. As a widget, the small form of a minimized pane, which a press may not reach, it draws the mini
+// without its footer, each Button left in a row as its label. Pure: the hooks module hands in the element table, the
+// model and the actions it closes over; the module keeps only the run files it last cleaned, the rows it wrapped them
+// to, and the texts its two string cleaners last cleaned with what they made of each.
 // Every string run data carries passes through the cleaners below once, before any part of the deck or the detail pane
 // draws it: ids, names and paths through plainRunText (safeText, then the URL defang); every free text a person, a
 // model or a tool wrote through redactedRunText, its secrets redacted first; and report.md and questions.md through
@@ -34,8 +37,8 @@ import { isFinalizable, isResumable, type FillAction, type ReplyPress } from './
 import { focusedRun, type DeckNotice, type DeckState, type DeckStatePatch, type DetailTarget } from './state.ts'
 import { activeTabs, DECK_KEYS, isActiveKey, keyEntry, siteKeyEntry, tabKeyId, type DeckTab } from './keys.ts'
 import {
-  clip, clipMiddle, displayWidth, fitLine, fitSections, fixedSection, keyButton, line, packLines, panel, pickLayout, ROOMY_FROM_COLUMNS, safeText, SPACE_COLUMNS,
-  spacedWords, text, wrapText, type Line, type Section, type Span, type TextRange, type TextSpan,
+  clip, clipMiddle, displayWidth, fitLine, fitSections, fixedSection, isGlance, keyButton, line, packLines, panel, pickLayout, ROOMY_FROM_COLUMNS, safeText,
+  SPACE_COLUMNS, spacedWords, text, unpressable, wrapText, type Line, type PanePlacement, type Section, type Span, type TextRange, type TextSpan,
 } from './layout.ts'
 import { colorOf } from './theme.ts'
 import { logoFit, logoLines } from './logo.ts'
@@ -54,7 +57,7 @@ import { decodeEntities } from '../progress/report-file.ts'
 import { readQuestions } from '../progress/questions-file.ts'
 import type { WorkerAgent, WorkerAttemptsSource, WorkerEnd, WorkerOverlayView } from '../workers/overlay.ts'
 
-export type DeckPane = { bodyColumns: number; bodyRows: number; placement: 'dock' | 'inline'; isFocused: boolean }
+export type DeckPane = { bodyColumns: number; bodyRows: number; placement: PanePlacement; isFocused: boolean }
 
 export type DeckModel = {
   snapshot: Snapshot
@@ -195,6 +198,12 @@ const TEXT_NODES = 2
 const DRAWN_FILES_KEPT = 8
 /** The widths a run file's rows are kept at: the deck's and the detail pane's, with room for a resize. */
 const WIDTHS_KEPT = 4
+/**
+ * The characters, of the texts given and of their cleaned forms together, that each string cleaner keeps in each of its
+ * two generations at most. The strings of a run of nine stages and a hundred requests, the brief of each stage opened,
+ * come to about half of it; a run that passes it has texts cleaned again at each drawing, and draws the same.
+ */
+const CLEANED_CHARACTERS_KEPT = 1_000_000
 const drawnFiles = new Map<string, DrawnFile>()
 const wrappedFiles = new WeakMap<readonly string[], Map<number, readonly Line[]>>()
 const headingTitlesByFile = new WeakMap<DrawnFile, ReadonlyMap<string, string>>()
@@ -239,9 +248,11 @@ export function failedDeck(elements: ElementTable, error: unknown, commandName: 
   )
 }
 
+/** The deck's rows cut to the pane's width; a widget draws each Button left in them as its label. */
 function fittedDrawing(model: DeckModel, actions: DeckActions): DeckDrawing {
   const drawing = deckDrawing(model, actions)
-  return { ...drawing, lines: drawing.lines.map(row => fitLine(row, model.pane.bodyColumns)) }
+  const lines = isGlance(model.pane) ? drawing.lines.map(unpressable) : drawing.lines
+  return { ...drawing, lines: lines.map(row => fitLine(row, model.pane.bodyColumns)) }
 }
 
 /** A drawing's rows and document as text; a Button's handler, which draws nothing, is left out. */
@@ -255,7 +266,7 @@ function deckDrawing(model: DeckModel, actions: DeckActions): DeckDrawing {
   const prepared = attempt(() => deckData(model))
   if (!prepared.isDone) return { lines: fallbackLines(model, actions, prepared.error) }
   const data = prepared.value
-  if (layout === 'too-narrow') return { lines: tooNarrowDeck(data, model.commandName) }
+  if (layout === 'too-narrow') return { lines: tooNarrowDeck(data, model.pane, model.commandName) }
   const context: DeckContext = { data, state: model.state, pane: model.pane, layout, width, isRoomy: width >= ROOMY_FROM_COLUMNS, commandName: model.commandName, actions }
   return layout === 'mini' ? { lines: miniLines(context) } : fullDrawing(context)
 }
@@ -307,6 +318,7 @@ function miniLines(context: DeckContext): Line[] {
     return drawing.mini({ ...context, data: { ...context.data, focused } })
   })
   return guarded(context, 'The mini deck', () => {
+    if (isGlance(context.pane)) return miniDeck(context, { content, notice: noticeLines(context), required: [], optional: [] })
     const footer = footerButtons(context)
     const tabs = tabButtons(context, false, 'every')
     return miniDeck(context, {
@@ -497,7 +509,10 @@ function noticeLines(context: DeckContext): Line[] {
   return rows.map(row => line(row, isWarning ? { color: WARNING } : {}))
 }
 
-/** What an empty deck says: still scanning, or where it looked, the dormant runs it hides, and every scan problem. */
+/**
+ * What an empty deck says: still scanning, or where it looked, the dormant runs it hides, with the key that lists them
+ * where one is drawn, and every scan problem.
+ */
 function emptyLines(context: DeckContext): Line[] {
   const { snapshot } = context.data
   if (snapshot.scannedAt === 0) return [line('Scanning for Downbeat runs…', { isDim: true })]
@@ -508,7 +523,7 @@ function emptyLines(context: DeckContext): Line[] {
     line('No active Downbeat runs.'),
     line(clipMiddle(looked, context.width), { isDim: true }),
     dormant > 0
-      ? line(`${dormant} dormant run${dormant === 1 ? '' : 's'}; press d to list them.`, { isDim: true })
+      ? line(`${dormant} dormant run${dormant === 1 ? '' : 's'}${isGlance(context.pane) ? '.' : '; press d to list them.'}`, { isDim: true })
       : line('/orchestrate starts a run; it shows here within seconds.', { isDim: true }),
     ...snapshot.problems.map(problem => line(`! ${problem}`, { color: WARNING })),
   ]
@@ -546,6 +561,7 @@ function fallbackLines(model: DeckModel, actions: DeckActions, error: unknown): 
   const message = plainRunText(error instanceof Error ? error.message : String(error))
   const label = tabLabel(model.state.tab)
   actions.log(`${label} could not be drawn: ${message}`)
+  if (isGlance(model.pane)) return [[text('DOWNBEAT', { isBold: true })], line(`${label} could not be drawn: ${message}`, { color: WARNING })]
   const keys: Line[] = [
     [keyButton('dormant', () => {
       actions.update({ showDormant: !model.state.showDormant })
@@ -572,9 +588,39 @@ function attempt<T>(work: () => T): Attempt<T> {
   }
 }
 
+/**
+ * `clean` answering from memory for a text it cleaned before: a run's snapshot and detail hold the same strings from
+ * one scan to the next, and every drawing and every signature cleans them all. Texts are kept with their cleaned forms
+ * in two generations of at most `mostCharacters` characters each: a text met again moves to the newer one, the older is
+ * dropped once the newer is full, and a text that alone passes the bound is cleaned at every call.
+ */
+export function rememberingCleaner(clean: (value: string) => string, mostCharacters: number): (value: string) => string {
+  let newer = new Map<string, string>()
+  let older = new Map<string, string>()
+  let newerCharacters = 0
+  return value => {
+    const known = newer.get(value)
+    if (known !== undefined) return known
+    const cleaned = older.get(value) ?? clean(value)
+    const characters = value.length + cleaned.length
+    if (characters > mostCharacters) return cleaned
+    if (newerCharacters + characters > mostCharacters) {
+      older = newer
+      newer = new Map()
+      newerCharacters = 0
+    }
+    newer.set(value, cleaned)
+    newerCharacters += characters
+    return cleaned
+  }
+}
+
+const rememberedPlainText = rememberingCleaner(value => inertText(safeText(value)), CLEANED_CHARACTERS_KEPT)
+const rememberedRedactedText = rememberingCleaner(value => plainRunText(redactedLine(value)), CLEANED_CHARACTERS_KEPT)
+
 /** Run data drawn as Text: made safe to draw on one row, then every URL in it defanged, in that order. */
 export function plainRunText(value: string): string {
-  return inertText(safeText(value))
+  return rememberedPlainText(value)
 }
 
 /**
@@ -583,7 +629,7 @@ export function plainRunText(value: string): string {
  * plain as plainRunText makes it. Ids, names and paths are drawn through plainRunText alone.
  */
 export function redactedRunText(value: string): string {
-  return plainRunText(redactedLine(value))
+  return rememberedRedactedText(value)
 }
 
 /** A run file's text as the scan read it, and whether the read cut it short. */
@@ -768,7 +814,7 @@ function startsUrlScheme(rowStart: string): boolean {
 }
 
 /** `cache`'s value for `key`, from `compute` when it holds none; the cache keeps the `most` keys used last. */
-function remembered<Key, Value>(cache: Map<Key, Value>, key: Key, most: number, compute: () => Value): Value {
+export function remembered<Key, Value>(cache: Map<Key, Value>, key: Key, most: number, compute: () => Value): Value {
   const value = cache.get(key) ?? compute()
   cache.delete(key)
   cache.set(key, value)

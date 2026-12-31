@@ -14,15 +14,21 @@ export const CHECK_LOG_READS_PER_SCAN = 8
 export type LogEntry = { name: string; size: number; mtimeMs: number }
 export type LogReading = { status: CheckLog['status']; command?: string; message?: string }
 
+/**
+ * `text` as a string of its own: one cut out of a longer text keeps the whole of that text in memory, and the index and
+ * the deck hold a log's command and message long after its text is read.
+ */
+const ownCopy = (text: string): string => JSON.parse(JSON.stringify(text)) as string
+
 /** A log's outcome from its text: unread when the result line is not written yet. */
 export function classifyCheckLog(text: string): LogReading {
   const command = (/^command: ([\s\S]*?)\ncwd: /.exec(text) ?? /^command: (.*)$/m.exec(text))?.[1]
   const lines = text.replace(/\n+$/, '').split('\n')
   const last = lines.at(-1) ?? ''
-  const withCommand = command !== undefined ? { command } : {}
+  const withCommand = command !== undefined ? { command: ownCopy(command) } : {}
   if (lines.length < 2 || !last.startsWith('error: ')) return { status: 'unread', ...withCommand }
   const message = last.slice('error: '.length)
-  return message === 'none' ? { status: 'pass', ...withCommand } : { status: 'fail', ...withCommand, message }
+  return message === 'none' ? { status: 'pass', ...withCommand } : { status: 'fail', ...withCommand, message: ownCopy(message) }
 }
 
 /**

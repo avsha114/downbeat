@@ -10,7 +10,13 @@ export { clip, clipMiddle, displayWidth, safeText } from '../lib/text.ts'
 
 export type DeckLayout = 'too-narrow' | 'mini' | 'dock' | 'wide'
 
-export type PaneSize = { bodyColumns: number; bodyRows: number; placement: 'dock' | 'inline' }
+/**
+ * Where a surface seats a pane, as Claude Code names it: docked beside the transcript, inline above the prompt, as a
+ * widget, the small form of a minimized pane, or full, over the surface's whole window.
+ */
+export type PanePlacement = 'dock' | 'inline' | 'widget' | 'full'
+
+export type PaneSize = { bodyColumns: number; bodyRows: number; placement: PanePlacement }
 
 /** Below this many body columns the deck draws the two-row fallback. */
 const TOO_NARROW_BELOW = 40
@@ -22,11 +28,31 @@ const WIDE_FROM_ROWS = 20
 /** From this many body columns a dock spaces its header with two blanks and draws its wider table columns. */
 export const ROOMY_FROM_COLUMNS = 64
 
+/**
+ * The layout a pane's size calls for. A widget draws the mini at any height, as an inline pane does below
+ * MINI_BELOW_ROWS; a pane seated full lays out as a dock of its size does.
+ */
 export function pickLayout(size: PaneSize): DeckLayout {
   if (size.bodyColumns < TOO_NARROW_BELOW) return 'too-narrow'
+  if (size.placement === 'widget') return 'mini'
   if (size.placement === 'inline' && size.bodyRows < MINI_BELOW_ROWS) return 'mini'
   if (size.bodyColumns >= WIDE_FROM_COLUMNS && size.bodyRows >= WIDE_FROM_ROWS) return 'wide'
   return 'dock'
+}
+
+/** Whether a pane is drawn to be read at a glance: a widget, which a press may not reach, draws no control. */
+export function isGlance(size: PaneSize): boolean {
+  return size.placement === 'widget'
+}
+
+/** The pane that shows what a mini leaves out: a taller one, or the expanded one of a widget, a mini at any height. */
+export function fullerPane(size: PaneSize): string {
+  return isGlance(size) ? 'the expanded pane' : 'a taller pane'
+}
+
+/** What the person does with a pane too narrow to draw: widens it, or expands a widget. */
+export function widening(size: PaneSize): string {
+  return isGlance(size) ? 'Expand' : 'Widen'
 }
 
 /**
@@ -128,6 +154,11 @@ export type Line = readonly Span[]
 export const text = (value: string, style: TextStyle = {}): TextSpan => ({ kind: 'text', text: value, ...style })
 
 export const line = (value: string, style: TextStyle = {}): Line => [text(value, style)]
+
+/** The line with each Button drawn as its label alone, which nothing presses. */
+export function unpressable(spans: Line): Line {
+  return spans.map(span => span.kind === 'button' ? text(span.label, span.isDim ? { isDim: true } : {}) : span)
+}
 
 /** What a plain Button adds to its label: the hotkey, a colon and a space. */
 const HOTKEY_MARK_COLUMNS = 3

@@ -230,22 +230,23 @@ type Listed = { name: string; kind: 'file' | 'dir'; size: number; mtimeMs: numbe
 
 export const notFound = (path: string): string => `ENOENT: no such file or directory, '${path}'`
 
-function directoriesOf(files: Files): Set<string> {
-  const directories = new Set<string>()
-  for (const path of Object.keys(files)) for (let at = path.lastIndexOf('/'); at > 0; at = path.lastIndexOf('/', at - 1)) directories.add(path.slice(0, at))
-  return directories
-}
-
-function listingOf(files: Files, directories: Set<string>, path: string): Listed[] {
-  const names = new Map<string, 'file' | 'dir'>()
-  for (const candidate of [...Object.keys(files), ...directories]) {
-    if (!candidate.startsWith(`${path}/`)) continue
-    const rest = candidate.slice(path.length + 1)
-    const name = rest.split('/')[0]!
-    names.set(name, rest.includes('/') || directories.has(`${path}/${name}`) ? 'dir' : 'file')
+/**
+ * What the directory `path` holds, each name once and a directory where a file lies beneath it, read from the paths of
+ * `files` in one pass; undefined where no file lies under `path`, which is then no directory, as the empty path never is.
+ */
+function listingOf(files: Files, path: string): Listed[] | undefined {
+  if (path === '') return undefined
+  const under = `${path}/`
+  const kinds = new Map<string, 'file' | 'dir'>()
+  for (const candidate of Object.keys(files)) {
+    if (!candidate.startsWith(under)) continue
+    const end = candidate.indexOf('/', under.length)
+    const name = end < 0 ? candidate.slice(under.length) : candidate.slice(under.length, end)
+    if (end >= 0 || !kinds.has(name)) kinds.set(name, end < 0 ? 'file' : 'dir')
   }
-  return [...names].map(([name, kind]) => {
-    const file = files[`${path}/${name}`]
+  if (kinds.size === 0) return undefined
+  return [...kinds].map(([name, kind]) => {
+    const file = files[`${under}${name}`]
     return { name, kind, size: kind === 'file' ? file?.size ?? file?.text.length ?? 0 : 0, mtimeMs: kind === 'file' ? file?.mtimeMs ?? 0 : 0 }
   })
 }
@@ -258,9 +259,9 @@ export function memoryFiles(files: Files, record?: { reads: string[]; lists: str
   return {
     list: async (path: string): Promise<readonly Listed[]> => {
       record?.lists.push(path)
-      const directories = directoriesOf(files)
-      if (!directories.has(path)) throw new Error(notFound(path))
-      return listingOf(files, directories, path)
+      const listing = listingOf(files, path)
+      if (!listing) throw new Error(notFound(path))
+      return listing
     },
     read: async (path: string): Promise<string> => {
       record?.reads.push(path)
@@ -270,7 +271,7 @@ export function memoryFiles(files: Files, record?: { reads: string[]; lists: str
     },
     stat: async (path: string): Promise<{ kind: 'file' | 'dir' | 'other' }> => {
       if (files[path]) return { kind: 'file' }
-      if (directoriesOf(files).has(path)) return { kind: 'dir' }
+      if (listingOf(files, path)) return { kind: 'dir' }
       throw new Error(notFound(path))
     },
   }
@@ -316,14 +317,13 @@ export function world(on: On, files: Files, options: WorldOptions = {}) {
   on('fs.stat', ($, e) => {
     const file = files[e.path]
     if (file) return { value: { kind: 'file' as const, size: file.size ?? file.text.length, mtimeMs: file.mtimeMs, isLink: false } }
-    if (directoriesOf(files).has(e.path)) return { value: { kind: 'dir' as const, size: 0, mtimeMs: 0, isLink: false } }
+    if (listingOf(files, e.path)) return { value: { kind: 'dir' as const, size: 0, mtimeMs: 0, isLink: false } }
     return missing(e.path)
   })
   on('fs.list', ($, e) => {
     seen.lists.push(e.path)
-    const directories = directoriesOf(files)
-    if (!directories.has(e.path)) return missing(e.path)
-    return { value: listingOf(files, directories, e.path).map(entry => ({ ...entry, isLink: false })) }
+    const listing = listingOf(files, e.path)
+    return listing ? { value: listing.map(entry => ({ ...entry, isLink: false })) } : missing(e.path)
   })
   on('fs.read', ($, e) => {
     // The checkpoint mod shares the hooks module and reads its request at each turn's end.
@@ -544,15 +544,14 @@ export function checkpointWorld(on: On, options: CheckpointWorldOptions = {}) {
   })
   on('fs.list', ($, e) => {
     if (seen.faults.listing?.path.test(e.path)) throw new Error(seen.faults.listing.message)
-    const listed = fileListing()
-    const directories = directoriesOf(listed)
-    if (!directories.has(e.path)) return { deny: `ENOENT: no such file or directory, scandir '${e.path}'` }
-    return { value: listingOf(listed, directories, e.path).map(entry => ({ ...entry, isLink: false })) }
+    const listing = listingOf(fileListing(), e.path)
+    if (!listing) return { deny: `ENOENT: no such file or directory, scandir '${e.path}'` }
+    return { value: listing.map(entry => ({ ...entry, isLink: false })) }
   })
   on('fs.stat', ($, e) => {
     const text = files[e.path]
     if (text !== undefined) return { value: { kind: 'file' as const, size: text.length, mtimeMs: modified.get(e.path) ?? NOW, isLink: false } }
-    if (directoriesOf(fileListing()).has(e.path)) return { value: { kind: 'dir' as const, size: 0, mtimeMs: 0, isLink: false } }
+    if (listingOf(fileListing(), e.path)) return { value: { kind: 'dir' as const, size: 0, mtimeMs: 0, isLink: false } }
     return { deny: `ENOENT: no such file or directory, stat '${e.path}'` }
   })
   on('session.id', () => ({ value: seen.session.id }))

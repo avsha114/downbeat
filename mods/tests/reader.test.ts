@@ -13,6 +13,7 @@ import { REDACTED } from '../deck/redact.ts'
 import { findingsLedger, type LedgerReceipt } from '../progress/ledger.ts'
 import { CHECK_LOG_READS_PER_SCAN, classifyCheckLog } from '../progress/check-logs.ts'
 import { memoryFiles } from './kit/world.ts'
+import { GROWTH_TIMEOUT_MS, elapsedTime, readingGrowthProblem } from './kit/timing.ts'
 import {
   fileText, finding, journalOf, loadRun, REAL_RUNS, requestId, SYNTHETIC_VARIANTS, withFile, withJournal, withJournalValue, withoutFile, withoutFiles, withRequest,
   type LoadedRun, type VariantName,
@@ -924,8 +925,9 @@ describe('a questions.md built to make a pattern backtrack', () => {
   const MEBIBYTE = 1024 * 1024
   const CRAFTED_LINE_CHARS = 16_000
   const backticksThenBacktick = (size: number): string => `${'`'.repeat(size - 2)}x\``
+  /** Lines cut at `size` characters, the last one within its backticks, so that a text shorter than one line grows too. */
   const linesOfBackticksThenBacktick = (size: number): string =>
-    Array.from({ length: Math.floor(size / (CRAFTED_LINE_CHARS + 1)) }, () => backticksThenBacktick(CRAFTED_LINE_CHARS)).join('\n')
+    `${backticksThenBacktick(CRAFTED_LINE_CHARS)}\n`.repeat(Math.ceil(size / (CRAFTED_LINE_CHARS + 1))).slice(0, size)
 
   /** Texts that hold no question heading, each built for any size. */
   const CRAFTED_QUESTIONS: Array<[string, (size: number) => string]> = [
@@ -937,11 +939,10 @@ describe('a questions.md built to make a pattern backtrack', () => {
     [`${CRAFTED_LINE_CHARS}-character lines, each backticks, then x and a backtick`, linesOfBackticksThenBacktick],
   ]
   for (const [what, build] of CRAFTED_QUESTIONS) {
-    test(`reads 1 MiB of ${what} in well under a second`, () => {
+    test(`reads 1 MiB of ${what} in time linear in the text's length, and finds no question in it`, { timeoutMs: GROWTH_TIMEOUT_MS }, () => {
+      expect(readingGrowthProblem(build, grown => readQuestions(grown, grown.length), MEBIBYTE), elapsedTime(what)).toBeUndefined()
       const text = build(MEBIBYTE)
-      const started = Date.now()
       expect(readQuestions(text, text.length).items).toEqual([])
-      expect(Date.now() - started, what).toBeLessThan(1_000)
     })
   }
 })

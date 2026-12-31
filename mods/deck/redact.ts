@@ -101,10 +101,11 @@ export const KNOWN_RESIDUAL_RULES: readonly string[] = [
 ]
 
 /**
- * A family of secrets: the pattern finding each, what of a match to redact, at its place in the text matched, and where
- * to search for the next match when not from the character after the start of this one.
+ * A family of secrets: a pattern every match of the shape holds a match of, case ignored, the pattern finding each
+ * secret, what of a match to redact, at its place in the text matched, and where to search for the next match when not
+ * from the character after the start of this one.
  */
-type SecretShape = { name: string; pattern: RegExp; redactions: (match: RegExpExecArray) => Redaction[]; nextSearchStart?: (match: RegExpExecArray) => number }
+type SecretShape = { name: string; word: string; pattern: RegExp; redactions: (match: RegExpExecArray) => Redaction[]; nextSearchStart?: (match: RegExpExecArray) => number }
 
 /** A text of printable ASCII, tabs, line breaks and the quotes of a mark, which a terminal draws as written. */
 const TEXT_DRAWN_AS_WRITTEN = /^[\x20-\x7e\t\n\r«»]*$/
@@ -336,23 +337,26 @@ function redactedBlockHeader(_: string, head = '', properties = '', indicator = 
 const SECRET_SHAPES: readonly SecretShape[] = [
   {
     name: 'authorization',
+    word: 'authorization',
     pattern: new RegExp(String.raw`(${AUTHORIZATION_HEAD})(?!(?:${KNOWN_SCHEMES})?${LINE_END_OR_CONTINUATION})(${HEADER_FIRST_WORD})(?:(${BLANKS_BEFORE_SECOND_WORD})(${HEADER_VALUE}))?`, 'gim'),
     redactions: headerRedactions,
   },
-  { name: 'bearer', pattern: new RegExp(String.raw`${SCHEME_OR_HEADER_START}(bearer${BLANK}+)${TOKEN68}`, 'gi'), redactions: afterPrefix, nextSearchStart: lastJoinedPartStart },
-  { name: 'apikey-scheme', pattern: new RegExp(String.raw`${SCHEME_OR_HEADER_START}(apikey${BLANK}+)${TOKEN68}`, 'gi'), redactions: afterPrefix, nextSearchStart: lastJoinedPartStart },
-  { name: 'quoted-scheme-credential', pattern: new RegExp(String.raw`${SCHEME_OR_HEADER_START}((?:bearer|apikey)${BLANK}+${QUOTE})${QUOTED_CREDENTIAL}`, 'gi'), redactions: afterPrefix },
-  { name: 'url-userinfo', pattern: new RegExp(String.raw`((?<![a-z0-9+.-])[a-z][a-z0-9+.-]{0,31}:\/\/)([^\s\/?#"'${BACKTICK}<>]+)@`, 'gi'), redactions: userinfoRedactions },
-  { name: 'anthropic-key', pattern: new RegExp(String.raw`${TOKEN_START}(sk-ant-)[A-Za-z0-9_-]{3,}`, 'g'), redactions: afterPrefix, nextSearchStart: matchEnd },
-  { name: 'stripe-live-key', pattern: new RegExp(String.raw`${TOKEN_START}((?:sk|rk|tsk)_live_)[A-Za-z0-9]{3,}`, 'g'), redactions: afterPrefix },
-  { name: 'google-api-key', pattern: new RegExp(String.raw`${TOKEN_START}(AIza)[0-9A-Za-z_-]{12,}`, 'g'), redactions: afterPrefix, nextSearchStart: matchEnd },
-  { name: 'github-token', pattern: new RegExp(String.raw`${TOKEN_START}(gh[pousr]_)[A-Za-z0-9]{10,}`, 'g'), redactions: afterPrefix },
-  { name: 'github-fine-grained-token', pattern: new RegExp(String.raw`${TOKEN_START}(github_pat_)[A-Za-z0-9_]{10,}`, 'g'), redactions: afterPrefix, nextSearchStart: matchEnd },
-  { name: 'slack-token', pattern: new RegExp(String.raw`${TOKEN_START}(xox[abpr]-)[A-Za-z0-9-]{6,}`, 'g'), redactions: afterPrefix, nextSearchStart: matchEnd },
-  { name: 'aws-access-key', pattern: new RegExp(String.raw`${TOKEN_START}(AKIA|ASIA)[0-9A-Z]{16}${TOKEN_END}`, 'g'), redactions: afterPrefix },
-  { name: 'jwt', pattern: new RegExp(JWT_IN_ITS_RUN, 'g'), redactions: afterPrefix },
+  { name: 'bearer', word: 'bearer', pattern: new RegExp(String.raw`${SCHEME_OR_HEADER_START}(bearer${BLANK}+)${TOKEN68}`, 'gi'), redactions: afterPrefix, nextSearchStart: lastJoinedPartStart },
+  { name: 'apikey-scheme', word: 'apikey', pattern: new RegExp(String.raw`${SCHEME_OR_HEADER_START}(apikey${BLANK}+)${TOKEN68}`, 'gi'), redactions: afterPrefix, nextSearchStart: lastJoinedPartStart },
+  { name: 'quoted-scheme-credential', word: 'bearer|apikey', pattern: new RegExp(String.raw`${SCHEME_OR_HEADER_START}((?:bearer|apikey)${BLANK}+${QUOTE})${QUOTED_CREDENTIAL}`, 'gi'), redactions: afterPrefix },
+  { name: 'url-userinfo', word: String.raw`:\/\/`, pattern: new RegExp(String.raw`((?<![a-z0-9+.-])[a-z][a-z0-9+.-]{0,31}:\/\/)([^\s\/?#"'${BACKTICK}<>]+)@`, 'gi'), redactions: userinfoRedactions },
+  { name: 'anthropic-key', word: 'sk-ant-', pattern: new RegExp(String.raw`${TOKEN_START}(sk-ant-)[A-Za-z0-9_-]{3,}`, 'g'), redactions: afterPrefix, nextSearchStart: matchEnd },
+  { name: 'stripe-live-key', word: '_live_', pattern: new RegExp(String.raw`${TOKEN_START}((?:sk|rk|tsk)_live_)[A-Za-z0-9]{3,}`, 'g'), redactions: afterPrefix },
+  { name: 'google-api-key', word: 'AIza', pattern: new RegExp(String.raw`${TOKEN_START}(AIza)[0-9A-Za-z_-]{12,}`, 'g'), redactions: afterPrefix, nextSearchStart: matchEnd },
+  { name: 'github-token', word: 'gh[pousr]_', pattern: new RegExp(String.raw`${TOKEN_START}(gh[pousr]_)[A-Za-z0-9]{10,}`, 'g'), redactions: afterPrefix },
+  { name: 'github-fine-grained-token', word: 'github_pat_', pattern: new RegExp(String.raw`${TOKEN_START}(github_pat_)[A-Za-z0-9_]{10,}`, 'g'), redactions: afterPrefix, nextSearchStart: matchEnd },
+  { name: 'slack-token', word: 'xox[abpr]-', pattern: new RegExp(String.raw`${TOKEN_START}(xox[abpr]-)[A-Za-z0-9-]{6,}`, 'g'), redactions: afterPrefix, nextSearchStart: matchEnd },
+  { name: 'aws-access-key', word: 'AKIA|ASIA', pattern: new RegExp(String.raw`${TOKEN_START}(AKIA|ASIA)[0-9A-Z]{16}${TOKEN_END}`, 'g'), redactions: afterPrefix },
+  { name: 'jwt', word: 'eyJ', pattern: new RegExp(JWT_IN_ITS_RUN, 'g'), redactions: afterPrefix },
 ]
 
+/** A word of any secret shape: a text without one holds no match of any shape, so no shape's pattern reads it. */
+const SECRET_SHAPE_WORD = new RegExp(SECRET_SHAPES.map(shape => shape.word).join('|'), 'i')
 /** A word naming a credential, or a user flag: a line without one holds no credential key. */
 const CREDENTIAL_WORD = /passw|pwd|secret|token|api[_-]?key|-u\b|--user\b/i
 /**
@@ -503,6 +507,7 @@ const SCHEME_ENDING_LINE = new RegExp(String.raw`${SCHEME_OR_HEADER_START}(?:bea
 /** A line's text that is a line continuation alone: the value it stands for is on the next line. */
 const LINE_CONTINUATION_ALONE = new RegExp(String.raw`^${LINE_CONTINUATION}$`)
 const QUOTE_CHARACTER = /["'`]/
+const QUOTE_CHARACTERS_OF_A_LINE = new RegExp(QUOTE_CHARACTER.source, 'g')
 /** The line breaks JSON or repr escapes inside a line, each in a group so that splitting a line at them keeps them. */
 const ESCAPED_LINE_BREAKS = new RegExp(`(${ESCAPED_LINE_BREAK})`)
 /**
@@ -625,6 +630,7 @@ const PRIVATE_KEY_BODY: PrivateKeyCarry = { kind: 'private-key' }
 /** What every secret shape redacts in `text`, in no order. */
 function secretShapeRedactions(text: string): Redaction[] {
   const redactions: Redaction[] = []
+  if (!SECRET_SHAPE_WORD.test(text)) return redactions
   for (const shape of SECRET_SHAPES) {
     for (const match of overlappingMatchesOf(shape, text)) redactions.push(...shape.redactions(match))
   }
@@ -1092,11 +1098,19 @@ function keyOpeningRunStart(line: string, end: number, floor: number): number {
 function quotesByEscapeOf(line: string, isKeyStart: (position: number) => boolean): { closing: Map<string, number[]>; apostrophes: Map<string, number[]> } {
   const closing = new Map<string, number[]>()
   const apostrophes = new Map<string, number[]>()
-  for (let position = 0; position < line.length; position += 1) {
+  for (const position of quoteCharacterPositionsOf(line)) {
     const group = quoteGroupAt(line, position)
     if (group !== undefined) addUnderGroup(isApostropheAt(line, position, isKeyStart) ? apostrophes : closing, group, position)
   }
   return { closing, apostrophes }
+}
+
+/** Where each quote character of `line` stands, escaped or not, in order. */
+function quoteCharacterPositionsOf(line: string): number[] {
+  const positions: number[] = []
+  QUOTE_CHARACTERS_OF_A_LINE.lastIndex = 0
+  while (QUOTE_CHARACTERS_OF_A_LINE.test(line)) positions.push(QUOTE_CHARACTERS_OF_A_LINE.lastIndex - 1)
+  return positions
 }
 
 /**
@@ -1679,7 +1693,7 @@ function closingQuoteGroupsOf(line: string): string[] {
 function quoteGroupsOf(line: string): string[] {
   const isKeyStart = keyStartTestOf(line)
   const groups: string[] = []
-  for (let position = 0; position < line.length; position += 1) {
+  for (const position of quoteCharacterPositionsOf(line)) {
     const group = quoteGroupAt(line, position)
     if (group !== undefined && !isApostropheAt(line, position, isKeyStart)) groups.push(group)
   }
@@ -2181,6 +2195,9 @@ function drawnText(text: string): string {
     .replace(BLANKS_CARRYING_MARKS, SOFT_BLANK)
 }
 
+/** A text's lines: split at each `\n` when it holds no `\r`, which a plain search finds, else at each of LINE_BREAKS. */
+const physicalLinesOf = (text: string): string[] => text.includes('\r') ? text.split(LINE_BREAKS) : text.split('\n')
+
 /**
  * How many times a text is read before one still changing is settled. A reading only turns drawn text into marks, and
  * a mark may change how the next reading bounds a value: one covering a closing quote leaves that quote open.
@@ -2220,7 +2237,7 @@ export function redactSecrets(text: string): string {
 }
 
 function redactedOnce(text: string): string {
-  const drawnLines = drawnText(text).split(LINE_BREAKS)
+  const drawnLines = physicalLinesOf(drawnText(text))
   const redacted = redactedShapesAndKeys(redactedLines(logicalLinesOf(drawnLines)))
   if (redacted === drawnLines.join('\n')) return text
   return redacted.replace(SOFT_BLANKS, ' ')
@@ -2240,8 +2257,11 @@ function settledByRedactingMore(previous: string, current: string): string {
 
 /**
  * A one-row field as the deck draws it: redacted as written, so a value its line breaks set apart is caught, then each
- * run of line breaks and tabs made one space and redacted again, so a value they hid from its key is caught too.
+ * run of line breaks and tabs made one space and redacted again, so a value they hid from its key is caught too. A
+ * redacted text holding no line break or tab is that row as it stands: redacting it again gives the same text.
  */
 export function redactedLine(text: string): string {
-  return redactSecrets(redactSecrets(text).replace(LINE_BREAK_RUNS, ' '))
+  const redacted = redactSecrets(text)
+  const row = redacted.replace(LINE_BREAK_RUNS, ' ')
+  return row === redacted ? redacted : redactSecrets(row)
 }

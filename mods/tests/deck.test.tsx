@@ -14,13 +14,13 @@ import {
 } from './kit/fixtures.ts'
 import {
   borderProblems, buttonsOf, DECK_PANE, DECK_SIZES, dataCharactersOf, deckProps, drawingProblems, drawnRows, floorProblems,
-  hiddenCharacterProblems, hotkeyProblems, keyTableProblems, measuredRows, mountDeck, panelRows, type DeckSize,
+  hiddenCharacterProblems, hotkeyProblems, keyTableProblems, measuredRows, mountDeck, panelRows, shownTree, type DeckSize,
 } from './kit/render.ts'
 import { activeTabs, DECK_KEYS, isActiveKey, keyEntry } from '../deck/keys.ts'
 import { CHROME_GLYPHS, clip, displayWidth, safeText } from '../deck/layout.ts'
 import { LOGO_CONDUCTOR_COLUMNS, LOGO_ROWS, LOGO_WITH_WORDMARK_COLUMNS, logoFit, logoLines } from '../deck/logo.ts'
 import { cutBetweenWords, safeLines } from '../lib/text.ts'
-import { NOTICE_MS, SECOND_PRESS_MS, copyOffer, dialogCopyNotice, fillNotice, fillOffer, pressStep, replyFill, replyOffer } from '../deck/actions.ts'
+import { NOTICE_MS, SECOND_PRESS_MS, copyNotice, copyOffer, dialogCopyNotice, fillNotice, fillOffer, isCopiedInstead, pressStep, replyFill, replyOffer } from '../deck/actions.ts'
 import { initialDeckState } from '../deck/state.ts'
 import { renderDeck, type DeckActions, type DeckModel } from '../deck/view.tsx'
 import { QUIET_FROM_MS, type StoredWorker } from '../workers/overlay.ts'
@@ -35,6 +35,11 @@ const DOCK_71 = DECK_SIZES['dock 71']
 const CC = REAL_RUNS.cc.id
 const RESUME_CC = `/downbeat:orchestrate --resume .downbeat/runs/${CC}`
 const FINALIZE_CC = `/downbeat:finalize-plan ${CC}`
+/**
+ * What a copy answers where an app was asked and none answered. The reason goes as a string, so declarations that do
+ * not name it take the answer too.
+ */
+const UNANSWERED_COPY = { isCopied: false, reason: String('unanswered') } as UiCopyResult
 
 const openDeck = ($: Engine, args = '') => $.command.run({ command: 'downbeat-deck', args, ...COMPOSER })
 
@@ -146,6 +151,27 @@ describe('layout matrix', () => {
     expect((await drawnAt({ bodyColumns: 126, bodyRows: 19, placement: 'dock' })).some(row => row.startsWith('╭ STAGES'))).toBe(true)
     expect((await drawnAt({ bodyColumns: 110, bodyRows: 20, placement: 'inline' })).some(row => /╮ ╭ FINDINGS/.test(row))).toBe(true)
     expect((await drawnAt({ bodyColumns: 109, bodyRows: 34, placement: 'dock' })).some(row => /╮ ╭ FINDINGS/.test(row))).toBe(false)
+  })
+
+  test('lays a pane seated full out as a dock of its size does: two rows below 40 columns, two columns from 110 by 20, and never the mini', async ($, on) => {
+    const run = SYNTHETIC_VARIANTS['run running']()
+    await deckOver($, on, run.files, run.now)
+    const drawnAt = async (size: DeckSize) => {
+      const ui = await mountDeck($, size)
+      const drawn = await ui.drawn()
+      await ui.unmount()
+      return drawn
+    }
+    const rowsBySize: Record<string, string[]> = {}
+    for (const name of ['too narrow 38', 'dock 71', 'wide 126', 'inline 126x13 (mini)'] as const) {
+      const full = await drawnAt({ ...DECK_SIZES[name], placement: 'full' })
+      expect(shownTree(full), name).toEqual(shownTree(await drawnAt({ ...DECK_SIZES[name], placement: 'dock' })))
+      rowsBySize[name] = drawnRows(full)
+    }
+    expect(rowsBySize['too narrow 38']).toHaveLength(2)
+    expect(rowsBySize['dock 71']?.some(row => row.startsWith('╭ STAGES'))).toBe(true)
+    expect(rowsBySize['wide 126']?.some(row => /╮ ╭ FINDINGS/.test(row))).toBe(true)
+    expect(rowsBySize['inline 126x13 (mini)']?.some(row => row.startsWith('╭ STAGES')), rowsBySize['inline 126x13 (mini)']?.join('\n')).toBe(true)
   })
 
   test('keeps the header, tab bar and footer and says how many rows it left out when the body is short', async ($, on) => {
@@ -698,6 +724,16 @@ describe('actions', () => {
     expect(seen.writes.slice(writes).filter(path => !isAllowedWrite(path))).toEqual([])
   })
 
+  test('says the clipboard may hold the run directory when no app answers the copy, and never that it was not copied', async ($, on) => {
+    on('ui.copy', () => ({ value: UNANSWERED_COPY }))
+    const run = SYNTHETIC_VARIANTS['run running']()
+    await deckOver($, on, run.files, run.now)
+    const ui = await mountDeck($, DOCK_71, 'desktop')
+    await ui.press({ key: 'copy' })
+    expect(await isNoticeShown(ui, `! No app answered the copy: the clipboard may hold ${run.runDir}`)).toBe(true)
+    expect(await isNoticeShown(ui, /Not copied|refused the copy/)).toBe(false)
+  })
+
   test('takes a notice down 8 s after the action that left it', async ($, on) => {
     recordActions(on, { text: '' })
     const run = SYNTHETIC_VARIANTS['run running']()
@@ -751,6 +787,26 @@ describe('actions', () => {
     expect(fillNotice({ isFilled: false, refusal: 'no_composer' }, 'x').text).toBe('Not filled: this session has no prompt box.')
     expect(dialogCopyNotice({ isCopied: true }).text).toBe('the prompt is behind a dialog: command copied')
     expect(dialogCopyNotice({ isCopied: false, reason: 'no-clipboard' }).text).toBe('the prompt is behind a dialog, and the copy failed: the surface has no clipboard')
+  })
+
+  test('copies what a fill did not put in the prompt behind a dialog alone, never after an unanswered fill, as a pure step', () => {
+    expect(isCopiedInstead({ isFilled: false, refusal: 'dialog' })).toBe(true)
+    for (const refusal of ['unanswered', 'no_composer'] as const) expect(isCopiedInstead({ isFilled: false, refusal }), refusal).toBe(false)
+    expect(isCopiedInstead({ isFilled: false })).toBe(false)
+    expect(isCopiedInstead({ isFilled: true })).toBe(false)
+  })
+
+  test('the notices for a fill and a copy no app answered say the text may have landed, as pure steps', () => {
+    expect(fillNotice({ isFilled: false, refusal: 'unanswered' }, 'x')).toEqual({ text: 'No app answered the fill: the prompt may hold the command.', tone: 'warning' })
+    expect(fillNotice({ isFilled: false, refusal: 'unanswered' }, 'Answer to Q1 of a: ', 'reply').text).toBe('No app answered the fill: the prompt may hold the reply.')
+    expect(copyNotice({ isCopied: false, reason: 'unanswered' }, '/repo/x')).toEqual({ text: 'No app answered the copy: the clipboard may hold /repo/x', tone: 'warning' })
+    expect(dialogCopyNotice({ isCopied: false, reason: 'unanswered' }).text).toBe('the prompt is behind a dialog, and no app answered the copy: the clipboard may hold the command')
+    expect(dialogCopyNotice({ isCopied: false, reason: 'unanswered' }, 'reply').text).toBe('the prompt is behind a dialog, and no app answered the copy: the clipboard may hold the reply')
+    expect(fillNotice({ isFilled: false }, 'x').text).toBe('Not filled: another plugin refused the fill.')
+    expect(copyNotice({ isCopied: false, reason: 'no-surface' }, '/repo/x').text).toBe('Not copied: no surface to copy on')
+    expect(copyNotice({ isCopied: false, reason: 'no-clipboard' }, '/repo/x').text).toBe('Not copied: the surface has no clipboard')
+    expect(copyNotice({ isCopied: false, reason: 'refused' }, '/repo/x').text).toBe('Not copied: another plugin refused the copy')
+    expect(dialogCopyNotice({ isCopied: false, reason: 'refused' }).text).toBe('the prompt is behind a dialog, and the copy failed: another plugin refused the copy')
   })
 })
 
@@ -861,6 +917,87 @@ function busyCheckout(): { files: Files; now: number } {
   return { files, now: first.now }
 }
 
+describe('widget', () => {
+  const WIDGET_76: DeckSize = { bodyColumns: 76, bodyRows: 34, placement: 'widget' }
+  /** What a row asks for that a widget cannot give: a key pressed, or a taller pane. */
+  const KEY_OR_HEIGHT = /\bpress\b|: d |6 Runs|taller/
+
+  test('draws a widget as the mini with no control at any height: the summary and the tab\'s rows, each Button as its label, and no footer', async ($, on) => {
+    const run = SYNTHETIC_VARIANTS['run running']()
+    await deckOver($, on, run.files, run.now)
+    const inline = await mountDeck($, { bodyColumns: 76, bodyRows: 13, placement: 'inline' })
+    const mini = await rowsOf(inline)
+    const stageIds = buttonsOf(await inline.drawn()).filter(button => String(button.props?.key).startsWith('mini-stage-')).map(button => String(button.props?.label))
+    await inline.unmount()
+    const content = mini.slice(0, mini.findIndex(row => row.startsWith('1: ')))
+    expect(content, mini.join('\n')).toHaveLength(4)
+    expect(stageIds).toEqual(['1', '2', '3', '4', '_integration'])
+    expect(content[2]).toEndWith(`stages ${stageIds.join(' ')}`)
+    const drawnAt = async (size: DeckSize) => {
+      const ui = await mountDeck($, size, 'desktop')
+      const drawn = await ui.drawn()
+      await ui.unmount()
+      return drawn
+    }
+    for (const bodyRows of [34, 13, 4]) {
+      const drawn = await drawnAt({ bodyColumns: 76, bodyRows, placement: 'widget' })
+      expect(buttonsOf(drawn), `at ${bodyRows} rows`).toEqual([])
+      expect(drawnRows(drawn), `at ${bodyRows} rows`).toEqual(content)
+    }
+    const short = await drawnAt({ bodyColumns: 76, bodyRows: 3, placement: 'widget' })
+    expect(buttonsOf(short)).toEqual([])
+    expect(drawnRows(short)).toEqual([...content.slice(0, 2), '↓2 more'])
+    const narrow = await drawnAt({ bodyColumns: 39, bodyRows: 34, placement: 'widget' })
+    expect(buttonsOf(narrow)).toEqual([])
+    const narrowDock = drawnRows(await drawnAt({ bodyColumns: 39, bodyRows: 34, placement: 'dock' }))
+    expect(narrowDock[1]).toBe('Widen, or /downbeat-deck text')
+    expect(drawnRows(narrow)).toEqual([narrowDock[0], 'Expand, or /downbeat-deck text'])
+  })
+
+  test('names in a widget the expanded pane or nothing where an inline mini names a key it draws or a taller pane, on the Run, Report, Runs and Questions tabs', async ($, on) => {
+    const { files, now } = busyCheckout()
+    await deckOver($, on, { ...files, [`${ROOT}/.downbeat/runs/${CC}/questions.md`]: { text: QUESTION_SHAPES['a numbered list'], mtimeMs: now } }, now)
+    const tabRows: ReadonlyArray<readonly [keyId: string, inline: RegExp, widget: RegExp]> = [
+      ['tab-run', /^! 1 scan problem: 6 Runs lists them$/, /^! 1 scan problem$/],
+      ['tab-report', /^report\.md is \d+ KB: resize the pane taller to read it$/, /^report\.md is \d+ KB: expand the pane to read it$/],
+      ['tab-runs', /^ *1 dormant run hidden: d lists them$/, /^ *1 dormant run hidden$/],
+      ['dormant', /^ *1 dormant run listed: d hides them$/, /^ *1 dormant run listed$/],
+      ['tab-questions', /^questions\.md · no Q<n> heading: a taller pane shows it$/, /^questions\.md · no Q<n> heading: the expanded pane shows it$/],
+    ]
+    for (const [keyId, inlineRow, widgetRow] of tabRows) {
+      await showTab($, keyId)
+      const inline = await mountDeck($, { bodyColumns: 76, bodyRows: 13, placement: 'inline' })
+      expect(await rowsOf(inline), keyId).toContainEqual(expect.stringMatching(inlineRow))
+      await inline.unmount()
+      const widget = await mountDeck($, WIDGET_76, 'desktop')
+      const rows = await rowsOf(widget)
+      await widget.unmount()
+      expect(rows, keyId).toContainEqual(expect.stringMatching(widgetRow))
+      expect(rows.filter(row => KEY_OR_HEIGHT.test(row)), keyId).toEqual([])
+    }
+  })
+
+  test('counts the dormant runs of an empty deck in a widget without naming the key that lists them', async ($, on) => {
+    const run = loadRun(REAL_RUNS.resilience)
+    await deckOver($, on, run.files, run.now + 10 * DAY)
+    const widget = await mountDeck($, WIDGET_76, 'desktop')
+    const rows = await rowsOf(widget)
+    expect(rows).toEqual(['DOWNBEAT · no active runs', 'No active Downbeat runs.', expect.stringMatching(/^Looked in /), '1 dormant run.'])
+  })
+
+  test('draws a widget\'s deck that cannot be drawn as its name and one warning row, with no control', async ($, on) => {
+    const logs: string[] = []
+    const run = SYNTHETIC_VARIANTS['run running']()
+    const model = malformedModel(run, 'stages').then(broken => ({ ...broken, pane: { ...broken.pane, placement: 'widget' as const } }))
+    await drawCrafted($, on, model, logs)
+    const ui = await $.ui.mount({ plugin: 'downbeat', surface: 'desktop', component: 'Pane', requestId: 'crafted', props: deckProps({ ...DOCK_71, placement: 'widget' }) })
+    const drawn = await ui.drawn()
+    expect(buttonsOf(drawn)).toEqual([])
+    expect(drawnRows(drawn)).toEqual(['DOWNBEAT', expect.stringMatching(/^Run could not be drawn: .*stages/)])
+    expect(logs).toContainEqual(expect.stringMatching(/^Run could not be drawn: /))
+  })
+})
+
 describe('mini', () => {
   for (const size of [{ bodyColumns: 76, bodyRows: 13, placement: 'inline' as const }, { bodyColumns: 96, bodyRows: 11, placement: 'inline' as const }]) {
     const name = `${size.bodyColumns}x${size.bodyRows}`
@@ -967,6 +1104,15 @@ describe('safeText', () => {
     expect(displayWidth('─│·…●◐')).toBe(6)
     expect(clip('日本語のタイトル', 7)).toBe('日本語…')
     expect(displayWidth(clip('日本語のタイトル', 7))).toBeLessThanOrEqual(7)
+  })
+
+  test('counts a character once whether one UTF-16 code unit writes it or two, a surrogate written alone as one column, and the first and last wide characters of a range as two', () => {
+    const widths: Array<[string, number]> = [
+      ['a\u{1f600}b', 4], ['\u{20000}', 2], ['\u{3fffd}', 2], ['a\u{1d11e}b', 3], ['\u{1f600}\u{1f600}', 4], ['\u{d83d}', 1], ['\u{de00}a', 2], ['\u{d83d}日', 3],
+      ['\u{10ff}', 1], ['\u{1100}', 2], ['\u{115f}', 2], ['\u{1160}', 1], ['\u{ff60}', 2], ['\u{ff61}', 1], ['\u{ffe6}', 2], ['\u{ffe7}', 1], ['\u{ffff}', 1],
+      ['\u{10000}', 1], ['\u{1f003}\u{1f004}\u{1f005}', 4], ['', 0],
+    ]
+    for (const [text, columns] of widths) expect(displayWidth(text), [...text].map(character => character.codePointAt(0)?.toString(16)).join(' ')).toBe(columns)
   })
 
   test('draws run data on one row without escapes, bidi controls or zero-width characters, keeping ü and –', async ($, on) => {

@@ -3,7 +3,6 @@
 // does the calls ($.prompt.read, $.prompt.fill, $.ui.copy). An action only ever fills the prompt or the clipboard: it
 // never runs a command, submits a prompt or writes a file. A reply starts with `Answer to`, so the prompt never reads
 // it as a command, and holds the run id and a question id alone of the run's data, each checked against its pattern.
-import type { UiCopyResult } from 'claude-code'
 import type { DownbeatProgressRun as Run } from '../progress/types.ts'
 import type { DeckNotice, PendingFill } from './state.ts'
 import { keyEntry } from './keys.ts'
@@ -181,29 +180,62 @@ export function fillKind(action: PendingFill['keyId']): FillKind {
 }
 
 /**
- * The notice for a fill the prompt answered: filled, with what the person does next for a command or a reply, or
- * refused with the engine's reason when it gave one.
+ * Why a fill answered that it did not fill, as Claude Code names it: the session has no prompt box, a dialog holds the
+ * prompt, or an app was asked and none answered, so the text may have landed. A hook that refuses names none.
  */
-export function fillNotice(filled: { isFilled: boolean; refusal?: 'no_composer' | 'dialog' }, filledText: string, kind: FillKind = 'command'): DeckNotice {
+export type FillRefusal = 'no_composer' | 'dialog' | 'unanswered'
+
+/** What `$.prompt.fill` answers, as the notices read it. */
+export type FillAnswer = { isFilled: boolean; refusal?: FillRefusal }
+
+/**
+ * Whether the clipboard takes what a fill did not put in the prompt: behind a dialog alone. After an unanswered fill
+ * the prompt may hold the text already, and every other refusal has a notice of its own.
+ */
+export function isCopiedInstead(filled: FillAnswer): boolean {
+  return !filled.isFilled && filled.refusal === 'dialog'
+}
+
+/**
+ * Why a copy answered false, as Claude Code names it: nothing draws, the surface wrote no clipboard, an app was asked
+ * and none answered, so the copy may have landed, or a hook answered without copying.
+ */
+export type CopyRefusal = 'no-surface' | 'no-clipboard' | 'unanswered' | 'refused'
+
+/** What `$.ui.copy` answers, as the notices read it. */
+export type CopyAnswer = { isCopied: true } | { isCopied: false; reason: CopyRefusal }
+
+/**
+ * The notice for a fill the prompt answered: filled, with what the person does next for a command or a reply; refused,
+ * with the engine's reason when it gave one; or answered by no app, so that the prompt may hold the text.
+ */
+export function fillNotice(filled: FillAnswer, filledText: string, kind: FillKind = 'command'): DeckNotice {
   if (filled.isFilled && kind === 'reply') return info(`Esc, then type your answer and press Enter: ${filledText.trimEnd()}`)
   if (filled.isFilled) return info(`Esc, then Enter runs the filled prompt: ${filledText}`)
   if (filled.refusal === 'no_composer') return warning('Not filled: this session has no prompt box.')
   if (filled.refusal === 'dialog') return warning('Not filled: a dialog holds the prompt.')
+  if (filled.refusal === 'unanswered') return warning(`No app answered the fill: the prompt may hold the ${kind}.`)
   return warning('Not filled: another plugin refused the fill.')
 }
 
 /** The notice for a fill refused behind a dialog, after the same command or reply went to the clipboard instead. */
-export function dialogCopyNotice(copied: UiCopyResult, kind: FillKind = 'command'): DeckNotice {
+export function dialogCopyNotice(copied: CopyAnswer, kind: FillKind = 'command'): DeckNotice {
   if (copied.isCopied) return warning(`the prompt is behind a dialog: ${kind} copied`)
-  return warning(`the prompt is behind a dialog, and the copy failed: ${copyFailure(copied.reason)}`)
+  const failure = copyFailure(copied.reason)
+  if (failure === undefined) return warning(`the prompt is behind a dialog, and no app answered the copy: the clipboard may hold the ${kind}`)
+  return warning(`the prompt is behind a dialog, and the copy failed: ${failure}`)
 }
 
-export function copyNotice(copied: UiCopyResult, copiedText: string): DeckNotice {
+export function copyNotice(copied: CopyAnswer, copiedText: string): DeckNotice {
   if (copied.isCopied) return info(`Copied ${copiedText}`)
-  return warning(`Not copied: ${copyFailure(copied.reason)}`)
+  const failure = copyFailure(copied.reason)
+  if (failure === undefined) return warning(`No app answered the copy: the clipboard may hold ${copiedText}`)
+  return warning(`Not copied: ${failure}`)
 }
 
-function copyFailure(reason: 'no-surface' | 'no-clipboard' | 'refused'): string {
+/** Why nothing was copied; none for an unanswered copy, which may have landed. */
+function copyFailure(reason: CopyRefusal): string | undefined {
+  if (reason === 'unanswered') return undefined
   if (reason === 'no-surface') return 'no surface to copy on'
   if (reason === 'no-clipboard') return 'the surface has no clipboard'
   return 'another plugin refused the copy'

@@ -8,7 +8,7 @@ import type { FocusedContext, TabDrawing, TabOpening } from './view.tsx'
 import type { FindingTarget, FindingsFilter } from './state.ts'
 import { keyEntry } from './keys.ts'
 import {
-  cell, clip, displayWidth, fixedSection, keyButton, line, packLines, panel, rowButton, text,
+  cell, clip, displayWidth, fixedSection, isGlance, keyButton, line, packLines, panel, rowButton, text,
   type ButtonSpan, type Line, type Section, type Span, type TextStyle,
 } from './layout.ts'
 import { colorOf } from './theme.ts'
@@ -51,17 +51,20 @@ const WARNING: TextStyle = { color: colorOf('attention') }
 const READING = 'Reading the run\'s findings…'
 const NO_OPEN_FINDING = 'No finding is open.'
 
-/** What the tab says while no journal of the run has read whole, so its findings are not known. */
-function unreadText(): string {
+/**
+ * What the tab says while no journal of the run has read whole, so its findings are not known, with the key of the tab
+ * that says why where one is drawn.
+ */
+function unreadText(context: FocusedContext): string {
   const log = keyEntry('tab-log')
-  return `Findings not known: run.json could not be read (${log.hotkey} ${log.label} says why).`
+  return `Findings not known: run.json could not be read${isGlance(context.pane) ? '' : ` (${log.hotkey} ${log.label} says why)`}.`
 }
 
 function findingsBody(context: FocusedContext): Section[] {
   const { detail } = context.data
   if (!detail) return [fixedSection([line(READING, DIM)])]
   const { findings } = detail
-  if (!findings) return [fixedSection([line(unreadText(), WARNING)])]
+  if (!findings) return [fixedSection([line(unreadText(context), WARNING)])]
   const filter = context.state.findingsFilter
   const listed = findings.filter(finding => filter === undefined || finding.severity === filter)
   return [fixedSection([stripLine(findings), ...filterLines(context)]), ...groupSections(context, listed, findings.length)]
@@ -191,7 +194,7 @@ function findingsMini(context: FocusedContext): Line[] {
   const { detail } = context.data
   if (!detail) return [line(READING, DIM)]
   const { findings } = detail
-  if (!findings) return [line(unreadText(), WARNING)]
+  if (!findings) return [line(unreadText(context), WARNING)]
   const current = bySeverity(findings.filter(finding => finding.state === 'open' || finding.state === 'pending'))
   const columns = findingColumns(current, context.width)
   const handles = findingHandles(context)

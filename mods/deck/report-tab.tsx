@@ -4,7 +4,9 @@
 // mini form is the cost line, report.md's state and the per-stage costs. Pure: lines in the deck's line model.
 import type { DownbeatProgressCost as Cost, DownbeatProgressRunDetail as RunDetail } from '../progress/types.ts'
 import type { FocusedContext, TabDrawing } from './view.tsx'
-import { cell, displayWidth, fixedSection, line, padStart, panel, rowButton, text, wrapText, type ButtonSpan, type Line, type Section, type TextStyle } from './layout.ts'
+import {
+  cell, displayWidth, fixedSection, isGlance, line, padStart, panel, rowButton, text, wrapText, type ButtonSpan, type Line, type Section, type TextStyle,
+} from './layout.ts'
 import { colorOf } from './theme.ts'
 import { dollars } from '../progress/summary.ts'
 import { REPORT_CHARS } from '../progress/report-file.ts'
@@ -96,14 +98,15 @@ const kilobytes = (bytes: number): number => Math.round(bytes / 1_000)
 function reportMini(context: FocusedContext): Line[] {
   const { detail } = context.data
   if (!detail) return [line(READING, DIM)]
-  return [line(costSummary(detail.cost)), ...miniReportLines(detail, context.width, reportButton(context)), ...stageCostRows(context, context.width)]
+  return [line(costSummary(detail.cost)), ...miniReportLines(context, detail), ...stageCostRows(context, context.width)]
 }
 
 /** In the mini, report.md's size and how to read it, `report.md` its Button, or why there is none to read. */
-function miniReportLines(detail: RunDetail, width: number, open: ButtonSpan): Line[] {
+function miniReportLines(context: FocusedContext, detail: RunDetail): Line[] {
   const { report } = detail
-  if (!report) return missingReportLines(detail.problems, width).slice(0, 1)
+  if (!report) return missingReportLines(detail.problems, context.width).slice(0, 1)
   if (report.text.trim() === '') return [line('report.md is empty.', DIM)]
   const kept = report.isTruncated ? `, the first ${kilobytes(REPORT_CHARS)} KB kept` : ''
-  return [[open, text(` is ${kilobytes(report.bytes)} KB${kept}: resize the pane taller to read it`, DIM)]]
+  const way = isGlance(context.pane) ? 'expand the pane' : 'resize the pane taller'
+  return [[reportButton(context), text(` is ${kilobytes(report.bytes)} KB${kept}: ${way} to read it`, DIM)]]
 }

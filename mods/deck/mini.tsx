@@ -1,8 +1,9 @@
 // The deck's two small forms: the inline mini (at most eight rows), the default for an inline pane, and the
 // two-row fallback below forty columns. The mini keeps every run reachable: its footer always draws Run and Runs,
-// Dormant, Close and, with more than one run listed, Prev and Next; the shown tab supplies the rows between.
-import type { DeckContext, DeckData } from './view.tsx'
-import { line, MINI_MOST_ROWS, moreLine, packLines, text, type Line } from './layout.ts'
+// Dormant, Close and, with more than one run listed, Prev and Next; the shown tab supplies the rows between. A widget
+// draws the mini too, with no footer and no key named in a tab's rows: a press may not reach it.
+import type { DeckContext, DeckData, DeckPane } from './view.tsx'
+import { line, MINI_MOST_ROWS, moreLine, packLines, text, widening, type Line } from './layout.ts'
 import { costText, elapsedText, livenessSpans, stageCounts, waveText } from './run-tab.tsx'
 import { runLine } from '../progress/summary.ts'
 
@@ -42,10 +43,10 @@ function miniSummary(context: DeckContext): Line {
 }
 
 /** Below forty columns: the run line of the run in focus, and how to see more. */
-export function tooNarrowDeck(data: DeckData, commandName: string): Line[] {
+export function tooNarrowDeck(data: DeckData, pane: DeckPane, commandName: string): Line[] {
   const { focused, now, snapshot } = data
   const first = snapshot.scannedAt === 0 ? 'Scanning for Downbeat runs…'
     : focused ? `${focused.plan}: ${runLine(focused, now)}`
     : 'No active Downbeat runs.'
-  return [line(first), line(`Widen, or /${commandName} text`, { isDim: true })]
+  return [line(first), line(`${widening(pane)}, or /${commandName} text`, { isDim: true })]
 }

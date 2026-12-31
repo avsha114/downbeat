@@ -1,7 +1,8 @@
-// The texts redaction is timed on, shared by redact.test.ts and redact-budgets.test.ts: the crafted classes built to
-// make a pattern or a line by line reading backtrack, each for any size, inline elements, lines of syntax alone, block
-// quote markers, list item letters, definition lists and character references among them, the blanks and escapes they
-// are built of, a line of JSON pairs ending in a secret, and the plain readers of run text.
+// The crafted texts of the redaction tests, read as inputs by redact.test.ts and timed by redact-growth.test.ts and
+// redact-budgets.test.ts: the crafted classes built to make a pattern or a line by line reading backtrack, each for any
+// size, inline elements, lines of syntax alone, block quote markers, list item letters, definition lists and character
+// references among them, the blanks and escapes they are built of, a line of JSON pairs ending in a secret, and the
+// plain readers of run text.
 import { REDACTED, redactedLine, redactSecrets } from '../../deck/redact.ts'
 import { plainDocumentLines } from '../../deck/view.tsx'
 
@@ -193,6 +194,9 @@ export const CRAFTED_LINES: readonly CraftedClass[] = [
   ['Anthropic key prefixes each after a word and an underscore', size => 'x_sk-ant-'.repeat(size / 9)],
   ['Anthropic key prefixes one after another', size => 'sk-ant-'.repeat(size / 7)],
   ['Slack token prefixes one after another', size => 'xoxb-'.repeat(size / 5)],
+  ['Stripe key prefixes one after another', size => 'sk_live_'.repeat(size / 8)],
+  ['AWS key prefixes joined by underscores', size => '_AKIA'.repeat(size / 5)],
+  ['URLs with userinfo, each joined to the next', size => 'https://a:b@'.repeat(size / 12)],
   ['keys strikethrough wraps, on one line', size => '~~token:~~ x '.repeat(size / 13)],
   ['tilde runs after colons, on one line', size => 'token:~~~'.repeat(size / 9)],
   ['fences below keys, each above a value', size => linesEachOf(['password:', FENCE, 'x', FENCE], size)],
@@ -336,15 +340,8 @@ export const SCHEME_BEFORE_WHITE_SPACE: readonly CraftedClass[] = [
   ['`Authorization: Bearer`, no-break spaces and `x`', size => `Authorization: Bearer${NO_BREAK_SPACE.repeat(size)}x`],
 ]
 
-/** The crafted classes in families, each family named. */
-export const CRAFTED_FAMILIES: ReadonlyArray<readonly [family: string, classes: readonly CraftedClass[]]> = [
-  ['a scheme or key before a run of white space', SCHEME_BEFORE_WHITE_SPACE],
-  ['a long line', CRAFTED],
-  ['many lines', CRAFTED_LINES],
-]
-
 /** Every crafted class, each built for any size. */
-export const CRAFTED_CLASSES: readonly CraftedClass[] = CRAFTED_FAMILIES.flatMap(([, classes]) => classes)
+export const CRAFTED_CLASSES: readonly CraftedClass[] = [...SCHEME_BEFORE_WHITE_SPACE, ...CRAFTED, ...CRAFTED_LINES]
 
 /** A run file (report.md, questions.md) as the deck draws it, through its plain document cleaner: its drawn lines joined. */
 export const drawnRunFile = (text: string): string => plainDocumentLines({ text, isTruncated: false }).join('\n')

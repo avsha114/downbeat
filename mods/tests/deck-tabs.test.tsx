@@ -8,8 +8,9 @@
 // over their whole decoded text, a question's title, and the errors the attention toasts and `text` answer draw.
 import { describe, expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
-import type { On, RenderSurface } from 'claude-code'
+import type { ElementTable, On, RenderElement, RenderSurface } from 'claude-code'
 import { ROOT, isDrawn, start, turnEnds, world, type Files, type WorldOptions } from './kit/world.ts'
+import { PARTS, WHOLE_MOST_PARTS_TIMES, elapsedTime, leastReadings, timedMs, wholeInParts } from './kit/timing.ts'
 import {
   QUESTION_LINK, QUESTION_SECRET, QUESTION_SHAPES, REAL_RUNS, SYNTHETIC_VARIANTS, fileText, finding, loadRun, withFile, withJournal, withoutFile, withQuestions,
   type JournalDraft, type LoadedRun,
@@ -22,7 +23,7 @@ import {
 import { activeTabs, keyEntry } from '../deck/keys.ts'
 import { initialDeckState } from '../deck/state.ts'
 import {
-  cleanRunDetail, deckSignature, documentRows, indentedLineRows, plainDocumentLines, plainRunText, redactedRunText, renderSignedDeck, type DeckActions, type DeckModel,
+  cleanRunDetail, deckSignature, documentRows, indentedLineRows, plainDocumentLines, plainRunText, redactedRunText, rememberingCleaner, renderSignedDeck, type DeckActions, type DeckModel,
 } from '../deck/view.tsx'
 import { readReport, REPORT_CHARS } from '../progress/report-file.ts'
 import { QUESTIONS_CHARS, readQuestions } from '../progress/questions-file.ts'
@@ -250,7 +251,7 @@ describe('findings tab', () => {
     expect(panelRows(rows, 'NOTES · 9', WHOLE_TITLE), unreadableJournal).toHaveLength(9)
   })
 
-  test('says the findings are not known, and where to read why, while no journal of the run has read whole', async ($, on) => {
+  test('says the findings are not known, and where to read why, in a widget without the key, while no journal of the run has read whole', async ($, on) => {
     const whole = loadRun(REAL_RUNS.cc)
     const run = withFile(whole, 'run.json', fileText(whole, 'run.json').slice(0, 5_000), 0)
     const { clock } = await deckOver($, on, run.files, run.now + 4 * DAY)
@@ -262,6 +263,8 @@ describe('findings tab', () => {
     expect(rows[0]).toMatch(/^DOWNBEAT {2}cc-2-1-292-alignment /)
     expect(rows).toContain('Findings not known: run.json could not be read (5 Log says why).')
     expect(rows.join('\n')).not.toContain('No findings recorded for this run yet.')
+    const widgetRows = drawnRows(await drawnAt($, { bodyColumns: 76, bodyRows: 34, placement: 'widget' }, 'desktop'))
+    expect(widgetRows.slice(1)).toEqual(['Findings not known: run.json could not be read.'])
   })
 })
 
@@ -581,6 +584,11 @@ const MANY_ROW_FILES: Record<string, string> = {
   'blank lines below a heading': `# Blank lines\n${'\n'.repeat(REPORT_CHARS - '# Blank lines\n'.length)}`,
 }
 const BOUND_SIZES: Record<string, DeckSize> = { 'dock 57': DOCK_57, 'wide 126': DECK_SIZES['wide 126'] }
+/**
+ * Drawing a 60,000-character run file up to the node bound on four surfaces at two sizes each, and again at each press
+ * that leads to one, comes near the kit's five seconds on a busy machine.
+ */
+const NODE_BOUND_TIMEOUT_MS = 12_000
 const DECK_CONTROLS = ['tab-run', 'tab-report', 'tab-questions', 'refresh', 'close']
 const REST_NOT_DRAWN = /^… the rest of the file, from line \d+, is not drawn$/
 /** Where a long run file draws, reached by pressing `press` in the deck, what its first row starts with and its controls. */
@@ -1072,7 +1080,7 @@ describe('a question whose heading the cleaned questions.md does not hold', () =
 
 describe('a run file with more rows than the pane may draw', () => {
   for (const [shape, text] of Object.entries(MANY_ROW_FILES)) {
-    test(`draws a 60,000-character report.md and questions.md of ${shape} within the engine's node bound, keeping the deck's controls, then says the rest is not drawn`, async ($, on) => {
+    test(`draws a 60,000-character report.md and questions.md of ${shape} within the engine's node bound, keeping the deck's controls, then says the rest is not drawn`, { timeoutMs: NODE_BOUND_TIMEOUT_MS }, async ($, on) => {
       expect(text.length).toBe(REPORT_CHARS)
       const run = withFile(withQuestions(text), 'report.md', text)
       await deckOver($, on, run.files, run.now)
@@ -1113,12 +1121,20 @@ const UNPRESSABLE: DeckActions = {
   update: () => undefined, focusNeighbour: () => undefined, refresh: () => undefined, close: () => undefined, fill: () => undefined, reply: () => undefined,
   copy: () => undefined, open: () => undefined, notify: () => undefined, log: () => undefined,
 }
-/** What a 60 KB report.md took to draw or sign as Markdown, on every drawing, before the deck drew it as rows. */
-const MARKDOWN_DRAW_MS = 12
-/** What the first drawing of a report.md at a width may take, cleaning and wrapping it whole. */
-const FIRST_DRAW_MOST_MS = 100
-/** The later drawings timed at each width, the fastest kept, so a pause the test did not cause is not counted. */
-const TIMED_AGAIN = 5
+/** The later signatures timed at each width, the fastest kept, so a pause the test did not cause is not counted. */
+const SIGNED_AGAIN = 20
+/** The drawings timed at each width, the fastest kept likewise. */
+const DRAWN_AGAIN = 3
+/**
+ * The most a later signature may take, and a later drawing before it builds its first element, as a part of the first
+ * signature at the width: the first wraps the text, and at the first width cleans it, and a later one that did either
+ * again would take as long. The most a later cleaning of a run text may take as a part of its first, likewise.
+ */
+const LATER_MOST_PART = 1 / 4
+/** The most a drawing may take in the time plainColumn takes over its document's rows: it builds each element once, a few for a row. */
+const DRAWING_MOST_PLAIN_TIMES = 4
+/** The characters of a text's lines dealt to one part before the next part's, so every part holds each kind of line. */
+const DEALT_BLOCK_CHARACTERS = 250
 const LONG_REPORT_NOW = Date.parse('2026-10-23T08:00:00Z')
 
 /** report.md 60 KB long once cut, about 1,500 lines: the cc run's own, then list items, table rows, indented code and blanks. */
@@ -1131,6 +1147,17 @@ function longReportText(): string {
   ]
   const added = Array.from({ length: 1_600 }, (_, index) => shapes[index % shapes.length]?.(index) ?? '').join('\n')
   return `${fileText(loadRun(REAL_RUNS.cc), 'report.md')}\n${added}\n`
+}
+
+/** `text`'s lines dealt into `parts` texts, a block of them to each in turn; each part starts with a line of its own, `name` in it. */
+function dealt(text: string, parts: number, name: string): string[] {
+  const lines: string[][] = Array.from({ length: parts }, (_, part) => [`Part ${part} of ${name}`])
+  let charactersBefore = 0
+  for (const line of text.split('\n')) {
+    lines[Math.floor(charactersBefore / DEALT_BLOCK_CHARACTERS) % parts]?.push(line)
+    charactersBefore += line.length + 1
+  }
+  return lines.map(part => part.join('\n'))
 }
 
 /** The Report tab of one run whose detail holds `report` alone, so its drawing times report.md and not the rest. */
@@ -1150,51 +1177,95 @@ function reportOnlyModel(report: string): DeckModel {
   }
 }
 
-/** How long one run of `work` took, in milliseconds. */
-async function timedMs(work: () => unknown): Promise<number> {
-  const started = performance.now()
-  await work()
-  return performance.now() - started
+/** `rows` as a column of one Text for each row, the fewest elements that draw them. */
+function plainColumn({ Box, Text }: ElementTable, rows: readonly Line[]): RenderElement {
+  const texts = rows.map((row, index) => <Text key={`row-${index}`} wrap="truncate-end">{row.map(span => span.kind === 'text' ? span.text : span.label).join('')}</Text>)
+  return <Box flexDirection="column">{texts}</Box>
 }
 
-/** The fastest of `times` runs of `work`, in milliseconds. */
-async function fastestMs(times: number, work: () => unknown): Promise<number> {
-  const timings: number[] = []
-  for (let run = 0; run < times; run += 1) timings.push(await timedMs(work))
-  return Math.min(...timings)
+const sizedModel = (model: DeckModel, size: DeckSize): DeckModel => ({ ...model, pane: { ...model.pane, bodyColumns: size.bodyColumns, bodyRows: size.bodyRows } })
+
+/** A report.md as its Report tab is signed for the first time, and the texts as long together it is timed against. */
+type WholeAndParts = { whole: string; parts: readonly string[]; signed?: (signature: string, size: DeckSize) => void }
+
+/**
+ * How long the first signature of each text of `wholeAndParts(run)` takes at each of `sizes` in turn, the whole text's
+ * in the time its parts' take together: the least of the runs at each size. No drawing has cleaned a text, so its
+ * signature at the first size cleans it and each one wraps it. `signed` is handed each signature of the whole text.
+ */
+function firstSignaturesInParts(sizes: readonly DeckSize[], wholeAndParts: (run: number) => WholeAndParts): number[] {
+  const firstSignaturesMs = (text: string, signed?: WholeAndParts['signed']) => (): number[] => {
+    const model = reportOnlyModel(text)
+    return sizes.map(size => {
+      let signature = ''
+      const elapsedMs = timedMs(() => {
+        signature = deckSignature(sizedModel(model, size))
+      })
+      signed?.(signature, size)
+      return elapsedMs
+    })
+  }
+  return leastReadings(WHOLE_MOST_PARTS_TIMES, run => {
+    const { whole, parts, signed } = wholeAndParts(run)
+    expect(Math.abs(parts.join('').length - whole.length), `how far the parts of run ${run} are together from the whole text's length`).toBeLessThan(whole.length / parts.length)
+    return wholeInParts(firstSignaturesMs(whole, signed), parts.map(part => firstSignaturesMs(part)))
+  })
 }
 
 describe('a 60 KB report.md drawn as rows', () => {
-  test('signs and draws a 1,500-line report.md at 57, 71, 110 and 126 columns within the Markdown draw\'s time once drawn, and within a frame the first time', async ($, on) => {
+  test('signs a 1,500-line report.md again at 57, 71, 110 and 126 columns, and has its rows to draw it again, in under a quarter of the first signature\'s time, and draws it in under four times the time one Text for each row takes', async ($, on) => {
     const model = reportOnlyModel(longReportText())
     expect(model.detail?.report?.isTruncated).toBe(true)
     expect(model.detail?.report?.text.split('\n').length).toBeGreaterThan(1_400)
-    const drawMs: number[] = []
+    const rowsReadyMs: number[] = []
+    const drawnMs: number[] = []
+    const plainMs: number[] = []
     on('ui.render', { component: 'Pane', requestId: TIMED_DECK }, ($, e) => {
       const pane = { ...model.pane, bodyColumns: e.props.bodyColumns, bodyRows: e.props.scroll.bodyRows }
       const started = performance.now()
-      const signed = renderSignedDeck($.ui.resolve(e), { ...model, pane }, UNPRESSABLE)
-      drawMs.push(performance.now() - started)
+      let firstElementAt: number | undefined
+      // A drawing has made its rows by the time it asks the table for the first element to draw them with.
+      const elements = new Proxy($.ui.resolve(e), {
+        get: (table, name, receiver) => {
+          firstElementAt ??= performance.now()
+          return Reflect.get(table, name, receiver) as unknown
+        },
+      })
+      const signed = renderSignedDeck(elements, { ...model, pane }, UNPRESSABLE)
+      drawnMs.push(performance.now() - started)
+      if (firstElementAt !== undefined) rowsReadyMs.push(firstElementAt - started)
+      const rows = documentRows(model.detail ? cleanRunDetail(model.detail).report?.lines ?? [] : [], pane.bodyColumns)
+      plainMs.push(timedMs(() => plainColumn($.ui.resolve(e), rows)))
       return signed.element
     })
     const { clock } = world(on, {})
     await start($, clock)
     for (const size of Object.values(MEASURED_SIZES)) {
-      const sized: DeckModel = { ...model, pane: { ...model.pane, bodyColumns: size.bodyColumns, bodyRows: size.bodyRows } }
-      const firstMs = await timedMs(() => deckSignature(sized))
-      const againMs = await fastestMs(TIMED_AGAIN, () => deckSignature(sized))
-      const drawnRowCounts: number[] = []
-      drawMs.length = 0
-      for (let drawing = 0; drawing < TIMED_AGAIN; drawing += 1) {
+      const sized = sizedModel(model, size)
+      const firstMs = timedMs(() => deckSignature(sized))
+      const againMs = Math.min(...Array.from({ length: SIGNED_AGAIN }, () => timedMs(() => deckSignature(sized))))
+      const where = `${size.bodyColumns} columns`
+      for (const readings of [rowsReadyMs, drawnMs, plainMs]) readings.length = 0
+      for (let drawing = 0; drawing < DRAWN_AGAIN; drawing += 1) {
         const ui = await $.ui.mount({ plugin: 'downbeat', surface: 'terminal', component: 'Pane', requestId: TIMED_DECK, props: deckProps(size) })
-        drawnRowCounts.push(drawnDocument(await ui.drawn()).length)
+        if (drawing === 0) expect(drawnDocument(await ui.drawn()).length, where).toBeGreaterThan(1_400)
         await ui.unmount()
       }
-      expect(Math.min(...drawnRowCounts), `${size.bodyColumns} columns`).toBeGreaterThan(1_400)
-      expect(firstMs, `${size.bodyColumns} columns, the first signature`).toBeLessThan(FIRST_DRAW_MOST_MS)
-      expect(againMs, `${size.bodyColumns} columns, a later signature`).toBeLessThan(MARKDOWN_DRAW_MS)
-      expect(Math.min(...drawMs), `${size.bodyColumns} columns, a drawing`).toBeLessThan(MARKDOWN_DRAW_MS)
+      expect(rowsReadyMs.length, where).toBeGreaterThanOrEqual(DRAWN_AGAIN)
+      expect(againMs, elapsedTime(`${where}, a later signature: ${againMs} ms, and ${firstMs} ms the first`)).toBeLessThan(firstMs * LATER_MOST_PART)
+      expect(Math.min(...rowsReadyMs), elapsedTime(`${where}, a drawing's rows: ${Math.min(...rowsReadyMs)} ms, and ${firstMs} ms the first signature`)).toBeLessThan(firstMs * LATER_MOST_PART)
+      const [drawingMs, plainColumnMs] = [Math.min(...drawnMs), Math.min(...plainMs)]
+      expect(drawingMs, elapsedTime(`${where}, a drawing: ${drawingMs} ms, and ${plainColumnMs} ms one Text for each row`)).toBeLessThan(plainColumnMs * DRAWING_MOST_PLAIN_TIMES)
     }
+  })
+
+  test('signs a 1,500-line report.md the first time at 57, 71, 110 and 126 columns in under four times the time its lines dealt into 16 texts take', () => {
+    const sizes = Object.values(MEASURED_SIZES)
+    const times = firstSignaturesInParts(sizes, run => {
+      const whole = `Report ${run}\n${longReportText()}`.slice(0, REPORT_CHARS)
+      return { whole, parts: dealt(whole, PARTS, `report ${run}`) }
+    })
+    for (const [index, size] of sizes.entries()) expect(times[index], elapsedTime(`${size.bodyColumns} columns`)).toBeLessThan(WHOLE_MOST_PARTS_TIMES)
   })
 
   test('cleans a run file once for every drawing of the same text, and wraps its lines once for each width', () => {
@@ -1211,26 +1282,102 @@ describe('a 60 KB report.md drawn as rows', () => {
     expect(rewritten.find(line => line.includes('finding zero'))).toBeDefined()
   })
 
-  test('draws a 60,000-character report.md of tabs and one-letter words, one line once its tabs expand, within a frame the first time at 57, 71, 110, 126 and 200 columns', async () => {
-    const model = reportOnlyModel(TAB_HEAVY_TEXT)
-    expect(model.detail?.report?.text.length).toBe(REPORT_CHARS)
-    expect(model.detail?.report?.isTruncated).toBe(false)
-    for (const bodyColumns of TAB_HEAVY_WIDTHS) {
-      const sized: DeckModel = { ...model, pane: { ...model.pane, bodyColumns, bodyRows: TALL_WIDE.bodyRows } }
-      let signature = ''
-      const firstMs = await timedMs(() => {
-        signature = deckSignature(sized)
-      })
-      expect(signature, `${bodyColumns} columns`).toContain(TAB_HEAVY_ROW_TEXT)
-      expect(firstMs, `${bodyColumns} columns, the first signature`).toBeLessThan(FIRST_DRAW_MOST_MS)
+  test('signs a 60,000-character report.md of tabs and one-letter words, one line once its tabs expand, the first time at 57, 71, 110, 126 and 200 columns in under four times the time 16 texts a 16th as long take', () => {
+    const sizes = TAB_HEAVY_WIDTHS.map((bodyColumns): DeckSize => ({ ...TALL_WIDE, bodyColumns }))
+    const signedSizes: number[] = []
+    const times = firstSignaturesInParts(sizes, run => {
+      const [wholeWord = '', ...partWords] = TAB_HEAVY_WORDS.slice(run * (PARTS + 1), (run + 1) * (PARTS + 1))
+      expect(partWords).toHaveLength(PARTS)
+      const whole = readReport(tabHeavyText(wholeWord, REPORT_CHARS), REPORT_CHARS).report
+      expect(whole).toMatchObject({ isTruncated: false })
+      expect(whole.text.length).toBe(REPORT_CHARS)
+      const signed = (signature: string, size: DeckSize): void => {
+        expect(signature.includes(tabHeavyRowText(wholeWord)), `${size.bodyColumns} columns, the text of ${wholeWord}`).toBe(true)
+        signedSizes.push(size.bodyColumns)
+      }
+      return { whole: whole.text, parts: partWords.map(word => tabHeavyText(word, REPORT_CHARS / PARTS)), signed }
+    })
+    expect(signedSizes.slice(0, sizes.length)).toEqual(TAB_HEAVY_WIDTHS)
+    for (const [index, size] of sizes.entries()) expect(times[index], elapsedTime(`${size.bodyColumns} columns`)).toBeLessThan(WHOLE_MOST_PARTS_TIMES)
+  })
+})
+
+describe('a cleaner that remembers the texts it cleaned', () => {
+  /** The later cleanings timed of a run text, the fastest kept, so a pause the test did not cause is not counted. */
+  const CLEANED_AGAIN = 20
+
+  /** A cleaner that keeps 20 characters a generation, a text counted with its cleaned form, and the texts it cleaned anew. */
+  function countingCleaner(): { clean: (value: string) => string; cleanedAnew: string[] } {
+    const cleanedAnew: string[] = []
+    const clean = rememberingCleaner(value => {
+      cleanedAnew.push(value)
+      return value.toUpperCase()
+    }, 20)
+    return { clean, cleanedAnew }
+  }
+
+  test('cleans a text once however often it is asked for, and answers with what the cleaning gave', () => {
+    const { clean, cleanedAnew } = countingCleaner()
+    expect([clean('abc'), clean('abc'), clean('de'), clean('abc'), clean('')]).toEqual(['ABC', 'ABC', 'DE', 'ABC', ''])
+    expect(cleanedAnew).toEqual(['abc', 'de', ''])
+  })
+
+  test('keeps a text met again while generations of other texts pass, and cleans anew a text not met for two', () => {
+    const { clean, cleanedAnew } = countingCleaner()
+    for (const value of ['aaaaa', 'bbbbb', 'ccccc', 'aaaaa', 'ddddd', 'aaaaa', 'bbbbb']) expect(clean(value)).toBe(value.toUpperCase())
+    expect(cleanedAnew).toEqual(['aaaaa', 'bbbbb', 'ccccc', 'ddddd', 'bbbbb'])
+  })
+
+  test('starts each generation empty: one begun after another filled keeps as many texts as the first did', () => {
+    const { clean, cleanedAnew } = countingCleaner()
+    for (const value of ['aaaaa', 'bbbbb', 'ccccc', 'ddddd', 'ccccc', 'ddddd', 'eeeee', 'ccccc', 'ddddd']) expect(clean(value)).toBe(value.toUpperCase())
+    expect(cleanedAnew).toEqual(['aaaaa', 'bbbbb', 'ccccc', 'ddddd', 'eeeee'])
+  })
+
+  test('cleans a text longer than a generation keeps at every call', () => {
+    const { clean, cleanedAnew } = countingCleaner()
+    const long = 'x'.repeat(11)
+    expect([clean(long), clean('abc'), clean(long), clean('abc')]).toEqual([long.toUpperCase(), 'ABC', long.toUpperCase(), 'ABC'])
+    expect(cleanedAnew).toEqual([long, 'abc', long])
+  })
+
+  test('cleans 3,200 texts in under four times the time 16 cleaners take to clean a 16th of them each', () => {
+    const partTexts = 200
+    const texts = Array.from({ length: partTexts * PARTS }, (_, index) => `text ${index}`)
+    const cleanEach = (cleaned: readonly string[]) => (): number[] => {
+      const clean = rememberingCleaner(value => value.toUpperCase(), 1_000_000)
+      return [timedMs(() => cleaned.forEach(clean))]
+    }
+    const parts = Array.from({ length: PARTS }, (_, part) => cleanEach(texts.slice(partTexts * part, partTexts * (part + 1))))
+    const [times] = leastReadings(WHOLE_MOST_PARTS_TIMES, () => wholeInParts(cleanEach(texts), parts))
+    expect(times, elapsedTime('one cleaner over every text, in the time the 16 take')).toBeLessThan(WHOLE_MOST_PARTS_TIMES)
+  })
+
+  test('gives a run text and a redacted run text the same cleaned text the second time as the first', () => {
+    const written = `see ${EVIL_URL} with ghp_${GITHUB_TOKEN_BODY} then more`
+    const plain = `see ${DEFANGED_URL} with ghp_${GITHUB_TOKEN_BODY} then more`
+    const redacted = `see ${DEFANGED_URL} with ghp_${REDACTED} then more`
+    expect([plainRunText(written), plainRunText(written)]).toEqual([plain, plain])
+    expect([redactedRunText(written), redactedRunText(written)]).toEqual([redacted, redacted])
+  })
+
+  test('cleans a 20,000-character run text again in under a quarter of the first cleaning\'s time, plain and redacted', () => {
+    const cleaners = { 'a plain text': plainRunText, 'a redacted text': redactedRunText }
+    for (const [name, clean] of Object.entries(cleaners)) {
+      const written = `${name}: ${`see ${EVIL_URL} `.repeat(1_000)}`.slice(0, 20_000)
+      const firstMs = timedMs(() => clean(written))
+      const againMs = Math.min(...Array.from({ length: CLEANED_AGAIN }, () => timedMs(() => clean(written))))
+      expect(againMs, elapsedTime(`${name}: ${againMs} ms again, and ${firstMs} ms the first time`)).toBeLessThan(firstMs * LATER_MOST_PART)
     }
   })
 })
 
-/** 60,000 characters of tabs, each followed by a one-letter word: one line of 240,000 columns once its tabs expand. */
-const TAB_HEAVY_TEXT = '\ta'.repeat(REPORT_CHARS / 2)
-/** What TAB_HEAVY_TEXT's rows draw once its tabs expand: each word seven spaces after the one before it. */
-const TAB_HEAVY_ROW_TEXT = 'a       a       a'
+/** `characters` characters of tabs, each followed by the one-letter word `word`: one line of four times as many columns once its tabs expand. */
+const tabHeavyText = (word: string, characters: number): string => `\t${word}`.repeat(characters / 2)
+/** The one-letter words of the tab-heavy texts: a text of each is one no drawing of another has cleaned. */
+const TAB_HEAVY_WORDS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
+/** What a tab-heavy text's rows draw once its tabs expand: each word seven spaces after the one before it. */
+const tabHeavyRowText = (word: string): string => [word, word, word].join(' '.repeat(7))
 const TAB_HEAVY_WIDTHS = [57, 71, 110, 126, 200]
 /** The widest row the differential wraps a line to; it wraps every line to each width from 1 up. */
 const WIDEST_ROW = 200
@@ -1399,7 +1546,28 @@ function referenceStartsUrlScheme(rowStart: string): boolean {
   return inertText(probe) !== inertText(`${IN_WORD}${probe}`).slice(IN_WORD.length)
 }
 
+/** The narrower and the wider rows a long line's wrapping is timed at. */
+const [NARROW_ROWS, WIDE_ROWS] = [50, 800]
+/**
+ * The most the wrapping into the wider rows may take in the time the narrower take: a wrapper that measures each word
+ * once takes about as long at every width, one that measures its row again for each word a time in proportion to it.
+ */
+const WIDE_MOST_NARROW_TIMES = 2
+
 describe('a line wrapped into rows, each word measured once', () => {
+  test('wraps a 60,000-character line of tabs and one-letter words into rows of 800 columns in under twice the time rows of 50 columns take', () => {
+    const [drawn = ''] = plainDocumentLines({ text: tabHeavyText('a', REPORT_CHARS), isTruncated: false })
+    expect(drawn.length).toBeGreaterThan(REPORT_CHARS)
+    for (const [name, wrap] of Object.entries({ indentedLineRows, wrapText })) {
+      const wrapMs = (width: number): number => timedMs(() => wrap(drawn, width, Number.MAX_SAFE_INTEGER))
+      const [times] = leastReadings(WIDE_MOST_NARROW_TIMES, () => {
+        const narrowMs = wrapMs(NARROW_ROWS)
+        return [wrapMs(WIDE_ROWS) / narrowMs]
+      })
+      expect(times, elapsedTime(`${name} at ${WIDE_ROWS} columns, in the time it takes at ${NARROW_ROWS}`)).toBeLessThan(WIDE_MOST_NARROW_TIMES)
+    }
+  })
+
   for (const [name, wrapped] of Object.entries(WRAPPED_LINES)) {
     test(`wraps ${name} into the rows that measuring each whole candidate row draws, at every width from 1 to 200`, { timeoutMs: DIFFERENTIAL_TIMEOUT_MS }, () => {
       const differences = wrappingDifferences(wrapped)
@@ -1511,6 +1679,12 @@ function generatedUrlText(random: () => number): string {
   return `${Array.from({ length: pieceCount }, piece).join('')}${pick(HOST_WORDS)}`
 }
 
+/**
+ * Four 1 MiB lines each defanged a character at a time, defanged again and read for working URLs, and 16 lines a 16th
+ * as long defanged for each, take past the kit's five seconds on a busy machine.
+ */
+const LONG_LINES_TIMEOUT_MS = 24_000
+
 describe('link guard', () => {
   test('defangs every URL in a string drawn as Text', () => {
     expect(inertText(`see ${EVIL_URL}, www.evil.example and javascript:alert(1)`)).toBe(`see ${DEFANGED_URL}, www[.]evil[.]example and javascript[:]alert(1)`)
@@ -1537,14 +1711,24 @@ describe('link guard', () => {
     expect(problems.slice(0, 20), `${problems.length} problems`).toEqual([])
   })
 
-  test('defangs a 1 MiB line of schemes after host dots within a second, the line before them a host or not, and a chain of them', () => {
-    const endedByAHostWord = (unit: string): string => `${unit.repeat(Math.ceil(MEBIBYTE / unit.length))}A`
-    const schemesAfterDots = endedByAHostWord('a.javascript:')
-    for (const line of [schemesAfterDots, `ftp:${schemesAfterDots}`, `www.${schemesAfterDots}`, `ftp:${endedByAHostWord('A.javascript:]')}`]) {
-      const started = performance.now()
-      const drawn = inertText(line)
-      const elapsedMs = performance.now() - started
-      expect(elapsedMs, line.slice(0, 20)).toBeLessThan(1_000)
+  test('defangs a 1 MiB line of schemes after host dots in under four times the time 16 lines a 16th as long take, the line before them a host or not, and a chain of them', { timeoutMs: LONG_LINES_TIMEOUT_MS }, () => {
+    const endedByAHostWord = (unit: string, characters: number): string => `${unit.repeat(Math.ceil(characters / unit.length))}A`
+    const schemesAfterDots = (characters: number): string => endedByAHostWord('a.javascript:', characters)
+    const lines: Array<(characters: number) => string> = [
+      schemesAfterDots,
+      characters => `ftp:${schemesAfterDots(characters)}`,
+      characters => `www.${schemesAfterDots(characters)}`,
+      characters => `ftp:${endedByAHostWord('A.javascript:]', characters)}`,
+    ]
+    for (const lineOf of lines) {
+      const line = lineOf(MEBIBYTE)
+      const part = lineOf(MEBIBYTE / PARTS)
+      let drawn = ''
+      const defangPart = (): number[] => [timedMs(() => inertText(part))]
+      const [times] = leastReadings(WHOLE_MOST_PARTS_TIMES, () => wholeInParts(() => [timedMs(() => {
+        drawn = inertText(line)
+      })], Array.from({ length: PARTS }, () => defangPart)))
+      expect(times, elapsedTime(line.slice(0, 20))).toBeLessThan(WHOLE_MOST_PARTS_TIMES)
       expect(inertText(drawn) === drawn, line.slice(0, 20)).toBe(true)
       expect(workingUrlProblems(drawn).length, line.slice(0, 20)).toBe(0)
     }

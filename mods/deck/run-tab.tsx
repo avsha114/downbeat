@@ -16,7 +16,7 @@ import type {
 } from '../progress/types.ts'
 import type { FocusedContext, TabDrawing, TabOpening } from './view.tsx'
 import {
-  cell, displayWidth, fixedSection, line, lineWidth, moreLine, pad, padStart, panel, rowButton, sideBySide, text,
+  cell, displayWidth, fixedSection, isGlance, line, lineWidth, moreLine, pad, padStart, panel, rowButton, sideBySide, text,
   type ButtonSpan, type Line, type Section, type Span, type TextStyle,
 } from './layout.ts'
 import type { DetailTarget } from './state.ts'
@@ -660,6 +660,7 @@ function withLeftOut(spans: readonly Span[], leftOut: number, room: number): Spa
   return lineWidth([...spans, mark]) > room ? [] : [...spans, mark]
 }
 
+/** The mini's rows; a widget counts the scan problems without the key of the tab that lists them. */
 function runMini(context: FocusedContext): Line[] {
   const { focused: run, detail, now, snapshot } = context.data
   const problems = snapshot.problems.length
@@ -667,7 +668,7 @@ function runMini(context: FocusedContext): Line[] {
   const stages = activeStagesAndIdsLine(context)
   if (stages) rows.push(stages)
   rows.push(claimsLine(run))
-  if (problems > 0) rows.push(line(`! ${problems} scan problem${problems === 1 ? '' : 's'}: 6 Runs lists them`, WARNING_STYLE))
+  if (problems > 0) rows.push(line(`! ${problems} scan problem${problems === 1 ? '' : 's'}${isGlance(context.pane) ? '' : ': 6 Runs lists them'}`, WARNING_STYLE))
   rows.push(...attentionLines(run, detail, 0).slice(0, 1))
   return rows
 }

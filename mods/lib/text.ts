@@ -18,14 +18,22 @@ const WIDE_RANGES: ReadonlyArray<readonly [number, number]> = [
   [0x1fa70, 0x1faff], [0x20000, 0x2fffd], [0x30000, 0x3fffd],
 ]
 
+/** The first wide code point: every code point below it, the UTF-16 code units of ASCII and Latin text among them, is narrow. */
+const FIRST_WIDE = WIDE_RANGES[0]?.[0] ?? 0
+/** The first code point that takes two UTF-16 code units. */
+const FIRST_ASTRAL = 0x10000
+/** A range that holds no code point. */
+const NO_RANGE: readonly [number, number] = [0, -1]
+
 function isWideCodePoint(codePoint: number): boolean {
+  if (codePoint < FIRST_WIDE) return false
   let low = 0
   let high = WIDE_RANGES.length - 1
   while (low <= high) {
     const middle = (low + high) >> 1
-    const [first, last] = WIDE_RANGES[middle] ?? [0, -1]
-    if (codePoint < first) high = middle - 1
-    else if (codePoint > last) low = middle + 1
+    const range = WIDE_RANGES[middle] ?? NO_RANGE
+    if (codePoint < range[0]) high = middle - 1
+    else if (codePoint > range[1]) low = middle + 1
     else return true
   }
   return false
@@ -35,10 +43,22 @@ function characterWidth(character: string): number {
   return isWideCodePoint(character.codePointAt(0) ?? 0) ? 2 : 1
 }
 
-/** Columns a string takes: two for each East Asian Wide or Fullwidth character, one for every other. */
+/**
+ * Columns a string takes: two for each East Asian Wide or Fullwidth character, one for every other. Read by code
+ * unit, a surrogate pair as its one code point, so a character below FIRST_WIDE costs one comparison.
+ */
 export function displayWidth(text: string): number {
   let width = 0
-  for (const character of text) width += characterWidth(character)
+  for (let index = 0; index < text.length; index += 1) {
+    const unit = text.charCodeAt(index)
+    if (unit < FIRST_WIDE) {
+      width += 1
+      continue
+    }
+    const codePoint = text.codePointAt(index) ?? unit
+    if (codePoint >= FIRST_ASTRAL) index += 1
+    width += isWideCodePoint(codePoint) ? 2 : 1
+  }
   return width
 }
 

@@ -14,8 +14,8 @@ import {
   REAL_RUNS, REPAIR_REASON, SYNTHETIC_VARIANTS, fileText, loadRun, requestId, withFile, withJournal, withJournalValue, withoutFiles, type LoadedRun,
 } from './kit/fixtures.ts'
 import {
-  DECK_SIZES, DETAIL_PANE, buttonsOf, dataCharactersOf, detailDrawingProblems, drawnRows, hotkeyProblems, keyTableProblems, mountDeck, mountDetail,
-  panelRows, panelTitles, type DeckSize,
+  DECK_SIZES, DETAIL_PANE, buttonsOf, dataCharactersOf, deckProps, detailDrawingProblems, drawnRows, hotkeyProblems, keyTableProblems, mountDeck,
+  mountDetail, panelRows, panelTitles, shownTree, type DeckSize,
 } from './kit/render.ts'
 import { BAND_KEYS, DECK_KEYS, DETAIL_KEYS, detailTabs, siteKeyEntry } from '../deck/keys.ts'
 import { CLAIM_REFRESH_MS } from '../deck/election.ts'
@@ -390,6 +390,31 @@ describe('the inline drill-down', () => {
   })
 })
 
+describe('the seat the surface gives the pane', () => {
+  test('draws the stage with no control where the surface seats the pane as a widget, and as a dock of its size where it seats it full', async ($, on) => {
+    const run = SYNTHETIC_VARIANTS['run running']()
+    const session = world(on, run.files)
+    await session.clock.set(run.now)
+    await start($, session.clock)
+    await openDeck($)
+    await session.clock.advance(30 * SECOND)
+    await pressInDeck($, 'open-stage-_integration')
+    const widget = await mountDetail($, { bodyColumns: 76, bodyRows: 34, placement: 'widget' }, 'desktop')
+    const drawn = await widget.drawn()
+    await widget.unmount()
+    const rows = drawnRows(drawn)
+    expect(buttonsOf(drawn)).toEqual([])
+    expect(rows.length, rows.join('\n')).toBeLessThanOrEqual(8)
+    expect(rows[0]).toStartWith('_integration Verify integrated behavior · ')
+    expect(rows[1]).toBe('BRIEF')
+    expect(rows.at(-1)).toMatch(/^↓\d+ more · the expanded pane shows all$/)
+    const full = await detailDrawn($, { ...INLINE_MINI, placement: 'full' })
+    expect(shownTree(full)).toEqual(shownTree(await detailDrawn($, { ...INLINE_MINI, placement: 'dock' })))
+    expect(drawnRows(full)[0]).toStartWith('‹ b: back  _integration Verify integrated behavior · ')
+    expect(drawnRows(full).length).toBeGreaterThan(8)
+  })
+})
+
 describe('in the pane', () => {
 
   test('steps through the stages in plan order on j and l, wrapping at both ends, and retitles the pane', async ($, on) => {
@@ -654,6 +679,17 @@ function boundStageFiles(): Record<string, string> {
 }
 
 const DETAIL_BENEATH = 'the stage detail another install draws'
+/** A pane id no hook of this install matches: its drawing reaches the hooks beneath with nothing of downbeat above them. */
+const UNHOOKED_PANE = 'a-pane-downbeat-does-not-hook'
+
+/** How a mounted pane settles: the tree it draws, or the message of the failure its mount or its drawing rejects with. */
+async function settledPane(mounted: Promise<{ drawn: () => Promise<unknown> }>): Promise<{ drawn: unknown } | { failure: string }> {
+  try {
+    return { drawn: await (await mounted).drawn() }
+  } catch (error) {
+    return { failure: error instanceof Error ? error.message : String(error) }
+  }
+}
 
 function drawsDetailBeneath(on: On): void {
   on('ui.render', { component: 'Pane', requestId: DETAIL_PANE }, ($, e) => {
@@ -753,16 +789,21 @@ describe('lifecycle', () => {
     expect(seen.logs).toContainEqual('detail close failed: no implementation for ui.close')
   })
 
-  test('runs the drawing beneath once when it fails under a detail pane this install leaves to others, and the failure stands', { options: { deck: 'off' } }, async ($, on) => {
-    let beneathRuns = 0
-    on('ui.render', { component: 'Pane', requestId: DETAIL_PANE }, () => {
-      beneathRuns += 1
+  test('runs the drawing beneath once when it fails under a detail pane this install leaves to others, and the pane settles as one no hook of this install draws', { options: { deck: 'off' } }, async ($, on) => {
+    const failed: string[] = []
+    on('ui.render', { component: 'Pane' }, ($, e) => {
+      failed.push(e.requestId)
       throw new Error('the drawing beneath failed')
     })
     const session = world(on, {})
     await start($, session.clock)
-    await expect(mountDetail($, DOCK_71).then(ui => ui.drawn())).rejects.toThrow(/no implementation for ui\.render/)
-    expect(beneathRuns).toBe(1)
+    const detail = await settledPane(mountDetail($, DOCK_71))
+    expect(failed).toEqual([DETAIL_PANE])
+    // Claude Code skips a drawing hook that fails and goes on with what lies beneath it: what the pane then draws is
+    // its to settle, and this install adds nothing to it.
+    const unhooked = await settledPane($.ui.mount({ plugin: 'downbeat', surface: 'terminal', component: 'Pane', requestId: UNHOOKED_PANE, props: deckProps(DOCK_71) }))
+    expect(failed).toEqual([DETAIL_PANE, UNHOOKED_PANE])
+    expect(detail).toEqual(unhooked)
   })
 
   test('forgets a detail pane the engine dropped at the next discovery pass, and opens it again on the next press', async ($, on) => {

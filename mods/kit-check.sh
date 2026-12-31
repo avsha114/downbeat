@@ -2,7 +2,10 @@
 # The one way a plan runs the mod kit: runs it whole on a copy of this plugin, and names every test that failed on any
 # run, green or red. The kit starts one child per file in parallel, so a wall-clock test can fail only beside the
 # others. A run whose every failure is a wall-clock test is judged again by running each red file alone; any other
-# failure, a file that did not load, or a log this script cannot read is red with no retry.
+# failure, a file that did not load, or a log this script cannot read is red with no retry. A wall-clock failure is a
+# test the kit stopped at its time limit, an assertion on elapsed time, whose first error line starts `elapsed time:`
+# after the error's name, as mods/tests/kit/timing.ts writes it, or any failure in the group `a long line built to make
+# a pattern backtrack`.
 #   sh mods/kit-check.sh
 # Exits 0 when green, 1 when red or a copy cannot be made, 75 when `claude` is not on PATH. A signal that ends it exits
 # 128 + its number, or 1 for USR1, USR2, VTALRM and XCPU, whose numbers are not the same on every system.
@@ -74,6 +77,7 @@ parse_log() {
       title = title_of(line_of_failure[number])
       if (title == "the file did not load") return 0
       if (index(title, "a long line built to make a pattern backtrack > ") == 1) return 1
+      if (first_error[number] ~ /^([A-Za-z]+: )?elapsed time: /) return 1
       return first_error[number] ~ /^(Error: )?timed out after [0-9]+ ms$/
     }
     function print_failures_of(file_number, number) {

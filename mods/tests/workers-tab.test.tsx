@@ -13,6 +13,7 @@ import type { Engine } from 'claude-code/testing'
 import type { AgentSpawnInput, On, ToolCallInput, TurnCompleteInput } from 'claude-code'
 import type { DownbeatProgressRequest as RequestRecord, DownbeatProgressRun as Run, DownbeatProgressRunDetail as RunDetail } from '../progress/types.ts'
 import { ROOT, SID, start, turnEnds, world, type Files, type WorldOptions } from './kit/world.ts'
+import { PARTS, WHOLE_MOST_PARTS_TIMES, elapsedTime, leastReadings, timedMs, wholeInParts } from './kit/timing.ts'
 import { REAL_RUNS, SYNTHETIC_VARIANTS, fileText, loadRun, requestId, withFile, withJournal, withRequest, withoutFiles, type LoadedRun } from './kit/fixtures.ts'
 import { DECK_SIZES, buttonsOf, dataCharactersOf, drawingProblems, drawnRows, glyphProblems, mountDeck, mountDetail, panelRows, panelTitles, type DeckSize } from './kit/render.ts'
 import {
@@ -825,14 +826,18 @@ describe('the drawn lane', () => {
 })
 
 describe('a 101-request run', () => {
-  test('signs the Workers tab of a run with 101 requests and two attempts each within a frame', () => {
-    const now = T0 + 12 * HOUR
+  /**
+   * The Workers tab of a run of eight stages with `count` requests, the last five running. Each request is given two
+   * attempts, of which the overlay keeps WORKER_AGENTS_KEPT in all, so most requests of a larger run hold none.
+   */
+  function manyRequestsModel(count: number): DeckModel {
+    const now = T0 + (count * 5 + 215) * MINUTE
     const runId = 'big-plan-0123456789ab'
     const runDir = `${ROOT}/.downbeat/runs/${runId}`
-    const requests = Array.from({ length: 101 }, (_, index) => request(index.toString(16).padStart(32, '0'), {
+    const requests = Array.from({ length: count }, (_, index) => request(index.toString(16).padStart(32, '0'), {
       stage: String(1 + (index % 8)), role: index % 3 === 0 ? 'implementer' : 'correctness', round: index % 4, startedMs: T0 + index * 5 * MINUTE,
       endedMs: T0 + (index * 5 + 20) * MINUTE, lastTouchMs: T0 + (index * 5 + 20) * MINUTE,
-      stop: { kind: 'SubagentStop', models: ['claude-opus-4-1'], efforts: ['high'] }, ...(index > 95 ? { state: 'running' as const } : {}),
+      stop: { kind: 'SubagentStop', models: ['claude-opus-4-1'], efforts: ['high'] }, ...(index >= count - 5 ? { state: 'running' as const } : {}),
     }))
     const overlay = new WorkerOverlay(requests.flatMap((record, index) => [
       agent(2 * index, { requestId: record.id, runDir, previews: ['Read rows.ts'] }),
@@ -844,19 +849,25 @@ describe('a 101-request run', () => {
     }))
     const run: Run = {
       id: runId, plan: 'big-plan', checkout: ROOT, runDir, status: 'running', liveness: 'live', isBound: true, lastActivityMs: now,
-      waves: [], isWaveOrderKnown: true, stages, claims: [], events: [], dispatches: 101, merged: 0, total: 8,
+      waves: [], isWaveOrderKnown: true, stages, claims: [], events: [], dispatches: count, merged: 0, total: 8,
     }
     const detail: RunDetail = { runDir, events: [], checkLogs: [], waveReceipts: [], requests, unreadRequests: 0, problems: [] }
-    const model: DeckModel = {
+    return {
       snapshot: { scannedAt: now, root: ROOT, checkouts: [ROOT], runs: [run], problems: [] }, detail, workers: overlay,
       state: { ...initialDeckState(), tab: 'workers' }, pane: { bodyColumns: 126, bodyRows: 40, placement: 'dock', isFocused: true }, commandName: 'downbeat-deck',
     }
-    const started = performance.now()
+  }
+
+  test('signs the Workers tab of a run with 101 requests and two attempts each, and of a run with 16 times the requests in under four times the time 16 signatures of the first take', () => {
+    const model = manyRequestsModel(101)
+    const larger = manyRequestsModel(101 * PARTS)
     const signature = deckSignature(model)
-    const elapsedMs = performance.now() - started
     expect(signature).toContain('retry 1')
     expect(signature).toContain('Stage 8 · 12 workers')
-    expect(elapsedMs).toBeLessThan(100)
+    expect(deckSignature(larger)).toContain('Stage 8 · 202 workers')
+    const sign = (signed: DeckModel) => (): number[] => [timedMs(() => deckSignature(signed))]
+    const [times] = leastReadings(WHOLE_MOST_PARTS_TIMES, () => wholeInParts(sign(larger), Array.from({ length: PARTS }, () => sign(model))))
+    expect(times, elapsedTime('the larger run\'s signature, in the time the signatures of the first take')).toBeLessThan(WHOLE_MOST_PARTS_TIMES)
   })
 })
 

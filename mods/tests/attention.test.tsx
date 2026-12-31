@@ -1041,7 +1041,7 @@ describe('store value', () => {
     const keys = Array.from({ length: ATTENTION_STORED_KEYS_MOST + 100 }, (_, index) => `k${index}`)
     const value = attentionStoreValue(undefined, SID, new Set(keys), NOW)
     expect(value.sessions[SID]?.seen).toEqual(keys.slice(0, ATTENTION_STORED_KEYS_MOST))
-    expect(seenOfSession({ schema: 1, sessions: { [SID]: { at: isoTime(NOW), seen: keys } } }, SID)).toEqual(new Set(keys.slice(0, ATTENTION_STORED_KEYS_MOST)))
+    expect([...seenOfSession({ schema: 1, sessions: { [SID]: { at: isoTime(NOW), seen: keys } } }, SID) ?? []]).toEqual(keys.slice(0, ATTENTION_STORED_KEYS_MOST))
   })
 
   test('keeps more than 256 keys a step kept, so a reload toasts none of them again', () => {

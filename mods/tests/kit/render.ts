@@ -11,13 +11,13 @@ import { expect } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On, RenderElement, RenderPropsOf, RenderSurface, RenderViewport } from 'claude-code'
 import { BAND_KEYS, DECK_KEYS, DETAIL_KEYS, isActiveKey, type DeckKeyEntry } from '../../deck/keys.ts'
-import { displayWidth, isChromeCharacter } from '../../deck/layout.ts'
+import { displayWidth, isChromeCharacter, type PanePlacement } from '../../deck/layout.ts'
 import { isDrawn, type Drawn } from './world.ts'
 
 export const DECK_PANE = 'downbeat-deck'
 export const DETAIL_PANE = 'downbeat-detail'
 
-export type DeckSize = { bodyColumns: number; bodyRows: number; placement: 'dock' | 'inline'; isFocused?: boolean }
+export type DeckSize = { bodyColumns: number; bodyRows: number; placement: PanePlacement; isFocused?: boolean }
 
 /** The detail pane as a surface draws it at `size`. */
 export function mountDetail($: Engine, size: DeckSize, surface: RenderSurface = 'terminal') {
@@ -35,12 +35,16 @@ export const DECK_SIZES = {
   'too narrow 38': { bodyColumns: 38, bodyRows: 34, placement: 'dock' },
 } as const satisfies Record<string, DeckSize>
 
-export function deckProps(size: DeckSize) {
+/**
+ * The Pane props a surface hands the hooks at `size`. A placement the declarations of the Claude Code under test do
+ * not name goes as it is, as a surface of a release that names it hands it.
+ */
+export function deckProps(size: DeckSize): RenderPropsOf['Pane'] {
   return {
     title: 'Downbeat',
     isFocused: size.isFocused ?? false,
     bodyColumns: size.bodyColumns,
-    placement: size.placement,
+    placement: size.placement as RenderPropsOf['Pane']['placement'],
     scroll: { offset: 0, bodyRows: size.bodyRows },
     view: {},
   }
@@ -170,6 +174,9 @@ export type RowSite = { surface?: RenderSurface; viewport?: RenderViewport }
 export function mountRow<C extends TranscriptComponent>($: Engine, component: C, props: RenderPropsOf[C], requestId: string, site: RowSite) {
   return $.ui.mount({ plugin: 'downbeat', surface: site.surface ?? 'terminal', component, props, requestId, ...(site.viewport ? { viewport: site.viewport } : {}) })
 }
+
+/** A drawn tree without the handle each drawing gives a Button's press, so two drawings that show the same compare equal. */
+export const shownTree = (drawn: unknown): unknown => JSON.parse(JSON.stringify(drawn, (key, value: unknown) => key === 'press' ? undefined : value))
 
 const childrenOf = (node: Drawn): unknown[] => node.children ?? []
 const stringsOf = (node: Drawn): string => childrenOf(node).map(child => typeof child === 'string' ? child : isDrawn(child) ? stringsOf(child) : '').join('')

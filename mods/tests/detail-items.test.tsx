@@ -15,13 +15,14 @@ import { describe, expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { AgentSpawnInput, On, ToolCallInput, UiCopyResult } from 'claude-code'
 import { ROOT, memoryFiles, start, world, type Files, type WorldOptions } from './kit/world.ts'
+import { PARTS, WHOLE_MOST_PARTS_TIMES, elapsedTime, leastReadings, timedMs, wholeInParts } from './kit/timing.ts'
 import {
   QUESTION_LINK, QUESTION_SECRET, QUESTION_SHAPES, REAL_RUNS, SYNTHETIC_VARIANTS, fileText, finding, loadRun, requestId, withFile, withJournal, withoutFile, withQuestions,
   type LoadedRun,
 } from './kit/fixtures.ts'
 import {
   DECK_SIZES, DETAIL_PANE, buttonsOf, dataCharactersOf, deckProps, detailDrawingProblems, drawnDocument, drawnRows, hiddenCharacterProblems, mountDeck, mountDetail,
-  nodesOfType, panelRows, panelTitles, schemesWhereWordsWrap, widthProblems, workingUrlProblems, WRAPPED_URL_PROBLEM, type DeckSize,
+  nodesOfType, panelRows, panelTitles, schemesWhereWordsWrap, shownTree, widthProblems, workingUrlProblems, WRAPPED_URL_PROBLEM, type DeckSize,
 } from './kit/render.ts'
 import { REDACTED } from '../deck/redact.ts'
 import { renderSignedDetail, type DetailActions, type DetailModel } from '../deck/detail-pane.tsx'
@@ -724,16 +725,24 @@ describe('a check log', () => {
     }
   })
 
-  test('opens a log holding a scheme word followed by 1 MiB of spaces and no line break in well under a second', async ($, on) => {
-    const run = withCheckLog(`command: npm test\ncwd: /repo\nauth scheme: bearer${' '.repeat(MEBIBYTE)}|\nerror: Check exited with 1\n`)
+  test('opens a log holding a scheme word followed by 1 MiB of spaces and no line break, its tail taken in under four times the time the tails of 16 logs of a 16th of the spaces take', async ($, on) => {
+    const logOf = (spaces: number): string => `command: npm test\ncwd: /repo\nauth scheme: bearer${' '.repeat(spaces)}|\nerror: Check exited with 1\n`
+    const run = withCheckLog(logOf(MEBIBYTE))
     await deckOver($, on, run.files, run.now)
     await pressInDeck($, 'tab-log')
-    const started = performance.now()
     await pressInDeck($, `open-check-log-${CC_NEW_LOG}`)
-    const rows = await detailRows($)
-    const elapsedMs = performance.now() - started
-    expect(panelTitles(rows)).toContain('LOG · 4 lines')
-    expect(elapsedMs).toBeLessThan(1_000)
+    expect(panelTitles(await detailRows($))).toContain('LOG · 4 lines')
+    const tailOf = (text: string) => (): number[] => {
+      let lineCount = 0
+      const elapsedMs = timedMs(() => {
+        const tail = checkLogTailOf(`${run.runDir}/${CC_NEW_LOG}`, { size: text.length, mtimeMs: run.now }, text)
+        if (tail.kind === 'read') lineCount = tail.lineCount
+      })
+      expect(lineCount).toBe(4)
+      return [elapsedMs]
+    }
+    const [times] = leastReadings(WHOLE_MOST_PARTS_TIMES, () => wholeInParts(tailOf(logOf(MEBIBYTE)), Array.from({ length: PARTS }, () => tailOf(logOf(MEBIBYTE / PARTS)))))
+    expect(times, elapsedTime('the tail of the whole log, in the time the tails of its parts take')).toBeLessThan(WHOLE_MOST_PARTS_TIMES)
   })
 
   test('draws one row saying a 5 MiB log is over the read limit, and never reads it', async ($, on) => {
@@ -1422,5 +1431,97 @@ describe('copying before the run is read', () => {
     expect(isCopyDim(await draw(DOCK_71)), 'report.md not read yet').toBeUndefined()
     shown.model = detailModelOf(snapshot, report, detail)
     expect(isCopyDim(await draw(DOCK_71)), 'a run with no report.md').toBe(true)
+  })
+})
+
+describe('a stage\'s brief, kept cleaned from one drawing to the next', () => {
+  test('draws a brief anew when its last line alone changes', async ($, on) => {
+    const run = SYNTHETIC_VARIANTS['run running']()
+    const { snapshot, detail } = await scannedRun(run)
+    const target: DetailTarget = { kind: 'stage', runId: run.id, stageId: '4', tab: 'brief' }
+    const opening = 'The opening line of a brief, the same in both, longer than one row of the pane shows.'
+    const endingIn = (last: string): DetailModel => {
+      if (!detail?.plan) throw new Error('the run has no plan')
+      const stages = detail.plan.stages.map(stage => stage.id === '4' ? { ...stage, brief: `${opening}\n${last}` } : stage)
+      return detailModelOf(snapshot, target, { ...detail, plan: { ...detail.plan, stages } })
+    }
+    const shown = { model: endingIn('Ends as first planned.') }
+    const draw = await craftedDetail($, on, shown)
+    const lastRow = async (): Promise<string | undefined> => panelRows(drawnRows(await draw(DOCK_71)), 'BRIEF').at(-1)
+    expect(await lastRow()).toMatch(/^│ Ends as first planned\. +│$/)
+    shown.model = endingIn('Ends as revised.')
+    expect(await lastRow()).toMatch(/^│ Ends as revised\. +│$/)
+  })
+})
+
+describe('the seat the surface gives the detail pane', () => {
+  /** A row that holds a control of the detail pane: the way back, the sub-tabs or a footer key. */
+  const CONTROL_ROW = /^‹ |^1: |b: back|Copy path|j: Prev|ctrl\+x tab: keys/
+  const WIDGET_76: DeckSize = { bodyColumns: 76, bodyRows: 34, placement: 'widget' }
+  const seated = (model: DetailModel, placement: DeckSize['placement']): DetailModel => ({ ...model, pane: { ...model.pane, placement, isFocused: false } })
+
+  test('draws a stage, an item and a target that is gone with no control: no way back, sub-tab or footer, a row\'s Button as its label, in at most eight rows', async ($, on) => {
+    const run = SYNTHETIC_VARIANTS['run running']()
+    const { snapshot, detail } = await scannedRun(run)
+    const stage: DetailTarget = { kind: 'stage', runId: run.id, stageId: '4', tab: 'brief' }
+    const report: DetailTarget = { kind: 'report', runId: run.id }
+    const shown = { model: seated(detailModelOf(snapshot, stage, detail), 'widget') }
+    const draw = await craftedDetail($, on, shown)
+    const stageDrawn = await draw(WIDGET_76)
+    const stageRows = drawnRows(stageDrawn)
+    expect(buttonsOf(stageDrawn)).toEqual([])
+    expect(stageRows.length, stageRows.join('\n')).toBeLessThanOrEqual(8)
+    expect(stageRows[0]).toMatch(/^4 \S.* · implement r0 · \d+m$/)
+    expect(stageRows[1]).toBe('BRIEF')
+    expect(stageRows.at(-1)).toMatch(/^↓\d+ more · the expanded pane shows all$/)
+    expect(stageRows.filter(row => CONTROL_ROW.test(row))).toEqual([])
+    expect(drawnRows(await draw({ ...WIDGET_76, bodyColumns: 39 }))).toEqual(['4 implement r0', 'Expand to read the stage.'])
+
+    const checks: DetailTarget = { ...stage, tab: 'checks' }
+    const logRows = (drawn: unknown): string[] => drawnRows(drawn).filter(row => row.startsWith('⋯ unread '))
+    shown.model = seated(detailModelOf(snapshot, checks, detail), 'inline')
+    const inlineChecks = await draw({ ...WIDGET_76, bodyRows: 13 })
+    shown.model = seated(detailModelOf(snapshot, checks, detail), 'widget')
+    const checksDrawn = await draw(WIDGET_76)
+    const logButtons = buttonsOf(inlineChecks).filter(button => String(button.props?.key).startsWith('open-check-log-'))
+    expect(logButtons.length).toBeGreaterThan(0)
+    expect(logRows(inlineChecks).length).toBe(logButtons.length)
+    expect(buttonsOf(checksDrawn)).toEqual([])
+    expect(logRows(checksDrawn).slice(0, logButtons.length)).toEqual(logRows(inlineChecks))
+
+    shown.model = seated(detailModelOf(snapshot, report, detail), 'inline')
+    const inlineRows = drawnRows(await draw({ ...WIDGET_76, bodyRows: 13 }))
+    shown.model = seated(detailModelOf(snapshot, report, detail), 'widget')
+    const reportDrawn = await draw(WIDGET_76)
+    const reportRows = drawnRows(reportDrawn)
+    expect(inlineRows[0]).toStartWith('‹ b: back  ')
+    expect(buttonsOf(reportDrawn)).toEqual([])
+    expect(reportRows[0]).toBe(inlineRows[0]?.replace('‹ b: back  ', ''))
+    expect(reportRows.length, reportRows.join('\n')).toBeLessThanOrEqual(8)
+    expect(reportRows.filter(row => CONTROL_ROW.test(row))).toEqual([])
+    expect(reportRows).toContain('↓ the expanded pane shows the document')
+    expect(drawnRows(await draw({ ...WIDGET_76, bodyColumns: 39 }))).toEqual([reportRows[0], 'Expand to read it.'])
+
+    shown.model = seated(detailModelOf(snapshot, { ...stage, runId: 'gone-plan-0123456789ab' }, detail), 'widget')
+    const goneDrawn = await draw(WIDGET_76)
+    expect(buttonsOf(goneDrawn)).toEqual([])
+    expect(drawnRows(goneDrawn)).toEqual(['Downbeat detail', 'Run gone-plan-0123456789ab is no longer listed.'])
+  })
+
+  test('draws a pane seated full as a dock of its size does: the same tree for a stage at three sizes and for an item where an inline pane draws the mini', async ($, on) => {
+    const run = SYNTHETIC_VARIANTS['run running']()
+    const { snapshot, detail } = await scannedRun(run)
+    const stage: DetailTarget = { kind: 'stage', runId: run.id, stageId: '_integration', tab: 'brief' }
+    const report: DetailTarget = { kind: 'report', runId: run.id }
+    const shown = { model: detailModelOf(snapshot, stage, detail) }
+    const draw = await craftedDetail($, on, shown)
+    const cases = [[stage, 'dock 71'], [stage, 'wide 126'], [stage, 'inline 126x13 (mini)'], [report, 'inline 126x13 (mini)']] as const
+    for (const [target, sizeName] of cases) {
+      shown.model = seated(detailModelOf(snapshot, target, detail), 'dock')
+      const docked = await draw(DECK_SIZES[sizeName])
+      shown.model = seated(detailModelOf(snapshot, target, detail), 'full')
+      expect(shownTree(await draw(DECK_SIZES[sizeName])), `${target.kind} at ${sizeName}`).toEqual(shownTree(docked))
+      expect(drawnRows(docked).length, `${target.kind} at ${sizeName}`).toBeGreaterThan(8)
+    }
   })
 })
